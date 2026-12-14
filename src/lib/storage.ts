@@ -1,0 +1,170 @@
+import {
+  DEFAULT_MODEL_ID,
+  type AppLang,
+  type AppTheme,
+  type WorkspaceMode,
+} from './models';
+
+export interface AttachedDocument {
+  id: string;
+  name: string;
+  size: number;
+  content: string;
+}
+
+export interface ChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  createdAt: number;
+  documents?: Array<{
+    name: string;
+    charCount: number;
+  }>;
+  error?: boolean;
+}
+
+export interface Conversation {
+  id: string;
+  title: string;
+  mode: WorkspaceMode;
+  model: string;
+  updatedAt: number;
+  messages: ChatMessage[];
+}
+
+export interface AppSettings {
+  lang: AppLang;
+  theme: AppTheme;
+  defaultModel: string;
+  customPrompt: string;
+  fastMode: boolean;
+}
+
+const CONVERSATIONS_KEY = 'parsedge_conversations_v1';
+const SETTINGS_KEY = 'parsedge_settings_v2';
+
+export const DEFAULT_SETTINGS: AppSettings = {
+  lang: 'fa',
+  theme: 'light',
+  defaultModel: DEFAULT_MODEL_ID,
+  customPrompt: '',
+  fastMode: true,
+};
+
+export function loadSettings(): AppSettings {
+  try {
+    const raw = localStorage.getItem(SETTINGS_KEY);
+    if (!raw) return DEFAULT_SETTINGS;
+    const parsed = JSON.parse(raw) as Partial<AppSettings>;
+    return {
+      lang: parsed.lang === 'en' ? 'en' : 'fa',
+      theme: parsed.theme === 'light' ? 'light' : 'dark',
+      defaultModel:
+        typeof parsed.defaultModel === 'string' && parsed.defaultModel.length > 0
+          ? parsed.defaultModel
+          : DEFAULT_MODEL_ID,
+      customPrompt: typeof parsed.customPrompt === 'string' ? parsed.customPrompt : '',
+      fastMode: typeof parsed.fastMode === 'boolean' ? parsed.fastMode : true,
+    };
+  } catch {
+    return DEFAULT_SETTINGS;
+  }
+}
+
+export function saveSettings(settings: AppSettings): void {
+  try {
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function applyDocumentAppearance(settings: AppSettings): void {
+  const root = document.documentElement;
+  if (settings.theme === 'dark') {
+    root.classList.add('dark');
+  } else {
+    root.classList.remove('dark');
+  }
+  root.lang = settings.lang;
+  root.dir = settings.lang === 'fa' ? 'rtl' : 'ltr';
+}
+
+export function loadConversations(): Conversation[] {
+  try {
+    const raw = localStorage.getItem(CONVERSATIONS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (c): c is Conversation =>
+        Boolean(c) &&
+        typeof c.id === 'string' &&
+        typeof c.title === 'string' &&
+        Array.isArray(c.messages)
+    );
+  } catch {
+    return [];
+  }
+}
+
+export function saveConversations(conversations: Conversation[]): void {
+  try {
+    localStorage.setItem(CONVERSATIONS_KEY, JSON.stringify(conversations));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function createConversation(
+  mode: WorkspaceMode,
+  model: string,
+  lang: AppLang
+): Conversation {
+  return {
+    id: crypto.randomUUID(),
+    title: lang === 'fa' ? 'گفتگوی جدید' : 'New Conversation',
+    mode,
+    model,
+    updatedAt: Date.now(),
+    messages: [],
+  };
+}
+
+export function exportConversationsJson(conversations: Conversation[]): string {
+  return JSON.stringify(
+    {
+      app: 'Urmia AI',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      conversations,
+    },
+    null,
+    2
+  );
+}
+
+export function parseImportedConversations(rawText: string): Conversation[] | null {
+  try {
+    const parsed = JSON.parse(rawText) as { conversations?: unknown } | unknown[];
+    const list = Array.isArray(parsed)
+      ? parsed
+      : parsed && typeof parsed === 'object' && Array.isArray(parsed.conversations)
+        ? parsed.conversations
+        : null;
+    if (!list) return null;
+
+    const valid = list.filter(
+      (item): item is Conversation =>
+        Boolean(item) &&
+        typeof item === 'object' &&
+        typeof (item as Conversation).id === 'string' &&
+        typeof (item as Conversation).title === 'string' &&
+        Array.isArray((item as Conversation).messages)
+    );
+    return valid;
+  } catch {
+    return null;
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "ParsEdge AI",
+  "description": "Personal open-source AI workspace for chat, coding, and document analysis, ready for GitHub and Cloudflare Workers AI.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

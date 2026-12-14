@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Urmia AI</title>
+    <meta
+      name="description"
+      content="Personal open-source AI workspace for chat, coding, and document analysis, ready for GitHub and Cloudflare Workers AI."
+    />
+    <meta property="og:title" content="Urmia AI" />
+    <meta
+      property="og:description"
+      content="Personal open-source AI workspace for chat, coding, and document analysis, ready for GitHub and Cloudflare Workers AI."
+    />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500;600&family=Pixelify+Sans:wght@400;500;600;700&family=Silkscreen:wght@400;700&family=Vazirmatn:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <script>
+      try {
+        var raw = localStorage.getItem('parsedge_settings_v2');
+        if (raw) {
+          var parsed = JSON.parse(raw);
+          if (parsed.theme === 'dark') {
+            document.documentElement.classList.add('dark');
+          } else {
+            document.documentElement.classList.remove('dark');
+          }
+          if (parsed.lang === 'en') {
+            document.documentElement.lang = 'en';
+            document.documentElement.dir = 'ltr';
+          } else {
+            document.documentElement.lang = 'fa';
+            document.documentElement.dir = 'rtl';
+          }
+        }
+      } catch (e) {}
+    </script>
+  </head>
+  <body class="bg-[#eef2ea] dark:bg-[#090b08] text-slate-950 dark:text-slate-50 antialiased selection:bg-blue-600/20 selection:text-blue-800 dark:selection:text-blue-200">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
+
