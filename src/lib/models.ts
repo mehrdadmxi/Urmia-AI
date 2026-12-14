@@ -8,11 +8,55 @@ export interface CloudflareModelOption {
   provider: string;
   bestFor: WorkspaceMode[];
   contextLabel: string;
+  supportsVision?: boolean;
+  isVisionSpecialist?: boolean;
   descriptionFa: string;
   descriptionEn: string;
 }
 
+export const DEFAULT_VISION_MODEL_ID = '@cf/google/gemma-4-26b-a4b-it';
+
 export const CLOUDFLARE_MODELS: CloudflareModelOption[] = [
+  {
+    id: '@cf/google/gemma-4-26b-a4b-it',
+    label: 'Gemma 4 26B Vision',
+    provider: 'Google',
+    bestFor: ['general', 'coding', 'document'],
+    contextLabel: '256K · Vision',
+    supportsVision: true,
+    descriptionFa: 'تحلیل تصویر، اسکرین‌شات و چت فارسی با مصرف بسیار کم Neuron',
+    descriptionEn: 'Multimodal vision + text with 256K context & ultra-low neuron cost',
+  },
+  {
+    id: '@cf/moondream/moondream3.1-9B-A2B',
+    label: 'Moondream 3.1 Vision',
+    provider: 'Moondream',
+    bestFor: ['document', 'general'],
+    contextLabel: 'Vision · 9B MoE',
+    supportsVision: true,
+    isVisionSpecialist: true,
+    descriptionFa: 'مدل تخصصی و سریع کلودفلر برای درک و توصیف تصویر',
+    descriptionEn: 'Fast Cloudflare-hosted edge vision model for image understanding',
+  },
+  {
+    id: '@cf/meta/llama-4-scout-17b-16e-instruct',
+    label: 'Llama 4 Scout 17B Vision',
+    provider: 'Meta',
+    bestFor: ['general', 'document', 'coding'],
+    contextLabel: '128K · Vision',
+    supportsVision: true,
+    descriptionFa: 'مدل جدید چندرسانه‌ای متا برای تحلیل تصویر و گفتگو',
+    descriptionEn: 'Multimodal Llama 4 model for visual reasoning and long context',
+  },
+  {
+    id: '@cf/qwen/qwen3-30b-a3b-fp8',
+    label: 'Qwen 3 30B Fast',
+    provider: 'Qwen',
+    bestFor: ['general', 'coding', 'document'],
+    contextLabel: '32K',
+    descriptionFa: 'سریع و بسیار کم‌مصرف در سهمیه رایگان، قوی در فارسی و کدنویسی',
+    descriptionEn: 'Ultra-efficient MoE model for fast chat, Persian, and coding',
+  },
   {
     id: '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
     label: 'Llama 3.3 70B Fast',
@@ -51,16 +95,21 @@ export const CLOUDFLARE_MODELS: CloudflareModelOption[] = [
   },
   {
     id: '@cf/qwen/qwen3.8-27b',
-    label: 'Qwen 3.8 27B',
+    label: 'Qwen 3.8 27B Vision',
     provider: 'Qwen',
     bestFor: ['general', 'coding', 'document'],
-    contextLabel: '64K',
-    descriptionFa: 'مدل چندمنظوره جدید با دقت بالا در زبان فارسی و انگلیسی',
-    descriptionEn: 'Balanced modern multilingual open-weight model',
+    contextLabel: '64K · Vision',
+    supportsVision: true,
+    descriptionFa: 'مدل چندمنظوره جدید با دقت بالا در فارسی، تصویر و کدنویسی',
+    descriptionEn: 'Balanced modern multimodal open-weight model',
   },
 ];
 
-export const DEFAULT_MODEL_ID = CLOUDFLARE_MODELS[0].id;
+export const DEFAULT_MODEL_ID = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
+
+export function isVisionModel(modelId: string): boolean {
+  return Boolean(CLOUDFLARE_MODELS.find((m) => m.id === modelId)?.supportsVision);
+}
 
 export function buildSystemInstruction(params: {
   mode: WorkspaceMode;
@@ -74,8 +123,8 @@ export function buildSystemInstruction(params: {
     mode === 'coding'
       ? 'You are Urmia AI, a senior software engineer and coding assistant. Provide clean, well-structured, production-ready code using fenced Markdown code blocks with explicit language tags, concise explanations, and edge-case awareness.'
       : mode === 'document'
-        ? 'You are Urmia AI, a precise document analyst and research assistant. Ground your answers strictly in the attached document contents when provided, cite filenames or sections clearly, summarize key findings with structured headings or tables, and state clearly if something is not found in the attached files.'
-        : 'You are Urmia AI, a versatile personal AI assistant. Give clear, accurate, well-structured answers in Markdown.';
+        ? 'You are Urmia AI, a precise document and image analyst and research assistant. Ground your answers strictly in the attached document contents or images when provided, cite filenames or visual details clearly, summarize key findings with structured headings or tables, and state clearly if something is not visible or found.'
+        : 'You are Urmia AI, a versatile personal AI assistant capable of understanding text, code, documents, and images. Give clear, accurate, well-structured answers in Markdown.';
 
   const speedRule = fastMode
     ? 'Start answering directly and concisely without unnecessary preamble or filler.'

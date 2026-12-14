@@ -12,6 +12,22 @@ export interface AttachedDocument {
   content: string;
 }
 
+export interface AttachedImage {
+  id: string;
+  name: string;
+  mimeType: string;
+  size: number;
+  dataUrl: string;
+  width?: number;
+  height?: number;
+}
+
+export interface ChatMessageImage {
+  name: string;
+  mimeType: string;
+  dataUrl: string;
+}
+
 export interface ChatMessage {
   id: string;
   role: 'user' | 'assistant';
@@ -21,6 +37,7 @@ export interface ChatMessage {
     name: string;
     charCount: number;
   }>;
+  images?: ChatMessageImage[];
   error?: boolean;
 }
 
@@ -136,7 +153,23 @@ export function saveConversations(conversations: Conversation[]): void {
   try {
     localStorage.setItem(CONVERSATIONS_KEY, JSON.stringify(conversations));
   } catch {
-    // Ignore storage quota errors
+    // If embedded image data exceeds localStorage quota, keep text history and trim oldest image payloads
+    try {
+      const trimmed = conversations.map((conv, cIdx) => ({
+        ...conv,
+        messages: conv.messages.map((msg, mIdx) => {
+          const isRecent = cIdx === 0 && mIdx >= conv.messages.length - 4;
+          if (!msg.images || isRecent) return msg;
+          return {
+            ...msg,
+            images: undefined,
+          };
+        }),
+      }));
+      localStorage.setItem(CONVERSATIONS_KEY, JSON.stringify(trimmed));
+    } catch {
+      // Ignore unrecoverable storage quota errors
+    }
   }
 }
 

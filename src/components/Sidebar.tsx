@@ -10,6 +10,7 @@ import {
 import type { CopyBundle } from '../lib/i18n';
 import type { AppLang } from '../lib/models';
 import type { Conversation } from '../lib/storage';
+import { UrmiaLogo } from './UrmiaLogo';
 
 interface SidebarProps {
   open: boolean;
@@ -127,9 +128,12 @@ export function Sidebar({
     <aside className="glass-ultra pointer-events-auto flex h-full w-[272px] flex-col border-e">
       {/* Brand & Mobile Close */}
       <div className="flex items-center justify-between px-4 py-3.5 border-b border-white/45 dark:border-white/14">
-        <span className="font-pixel text-sm font-bold tracking-tight text-slate-950 dark:text-white whitespace-nowrap shrink-0">
-          {copy.brandName}
-        </span>
+        <div className="flex items-center gap-2.5 min-w-0">
+          <UrmiaLogo size={30} />
+          <span className="font-pixel text-sm font-bold tracking-tight text-slate-950 dark:text-white whitespace-nowrap shrink-0">
+            {copy.brandName}
+          </span>
+        </div>
         <button
           type="button"
           onClick={onClose}

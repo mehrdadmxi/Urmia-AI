@@ -2,7 +2,7 @@ import 'dotenv/config';
 import express from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { GoogleGenAI, ThinkingLevel } from '@google/genai';
+import { GoogleGenAI, ThinkingLevel, type Part } from '@google/genai';
 import { createServer as createViteServer } from 'vite';
 import {
   buildSystemInstruction,
@@ -10,9 +10,16 @@ import {
   type WorkspaceMode,
 } from './src/lib/models.ts';
 
+interface ChatImageInput {
+  name?: string;
+  mimeType?: string;
+  dataUrl: string;
+}
+
 interface ChatMessageInput {
   role: 'user' | 'assistant';
   content: string;
+  images?: ChatImageInput[];
 }
 
 interface DocumentContextInput {
@@ -37,6 +44,19 @@ const PORT = Number(process.env.PORT || 3000);
 
 let cachedAi: GoogleGenAI | null = null;
 let cachedTtsAi: GoogleGenAI | null = null;
+
+function parseDataUrl(
+  dataUrl: string,
+  fallbackMime = 'image/jpeg'
+): { mimeType: string; data: string } | null {
+  if (!dataUrl || typeof dataUrl !== 'string') return null;
+  const match = /^data:([^;]+);base64,(.+)$/s.exec(dataUrl.trim());
+  if (!match) return null;
+  return {
+    mimeType: match[1] || fallbackMime,
+    data: match[2],
+  };
+}
 
 function getGeminiClient(): GoogleGenAI {
   const apiKey = process.env.GEMINI_API_KEY;
@@ -77,7 +97,7 @@ function getTtsClient(): GoogleGenAI {
 
 async function startServer() {
   const app = express();
-  app.use(express.json({ limit: '10mb' }));
+  app.use(express.json({ limit: '20mb' }));
 
   app.get('/api/health', (_req, res) => {
     res.json({
@@ -117,12 +137,11 @@ async function startServer() {
         : '';
 
     const sanitizedMessages = body.messages
-      .filter(
-        (m) =>
-          (m.role === 'user' || m.role === 'assistant') &&
-          typeof m.content === 'string' &&
-          m.content.trim().length > 0
-      )
+      .filter((m) => {
+        const hasText = typeof m.content === 'string' && m.content.trim().length > 0;
+        const hasImgs = Array.isArray(m.images) && m.images.length > 0;
+        return (m.role === 'user' || m.role === 'assistant') && (hasText || hasImgs);
+      })
       .slice(-14);
 
     if (sanitizedMessages.length === 0) {
@@ -130,12 +149,39 @@ async function startServer() {
       return;
     }
 
+    // Keep inline image payloads on at most the 2 most recent image-bearing user messages
+    const imageMsgIndices = sanitizedMessages
+      .map((m, idx) => (m.role === 'user' && Array.isArray(m.images) && m.images.length > 0 ? idx : -1))
+      .filter((idx) => idx >= 0);
+    const activeImageIndexSet = new Set(imageMsgIndices.slice(-2));
+    const hasAnyImages = activeImageIndexSet.size > 0;
+
     const contents = sanitizedMessages.map((msg, idx) => {
       const isLastUser = idx === sanitizedMessages.length - 1 && msg.role === 'user';
-      const text = isLastUser && docsPrefix ? `${docsPrefix}${msg.content}` : msg.content;
+      const baseText =
+        msg.content.trim() ||
+        (lang === 'fa' ? 'این تصویر را با جزئیات تحلیل کن.' : 'Analyze this image in detail.');
+      const text = isLastUser && docsPrefix ? `${docsPrefix}${baseText}` : baseText;
+
+      const parts: Part[] = [];
+      if (activeImageIndexSet.has(idx) && Array.isArray(msg.images)) {
+        for (const img of msg.images.slice(0, 4)) {
+          const parsed = parseDataUrl(img.dataUrl, img.mimeType || 'image/jpeg');
+          if (parsed) {
+            parts.push({
+              inlineData: {
+                mimeType: parsed.mimeType,
+                data: parsed.data,
+              },
+            });
+          }
+        }
+      }
+      parts.push({ text });
+
       return {
         role: msg.role === 'assistant' ? 'model' : 'user',
-        parts: [{ text }],
+        parts,
       };
     });
 
@@ -152,7 +198,8 @@ async function startServer() {
 
     try {
       const ai = getGeminiClient();
-      const useLiteModel = fastMode && mode === 'general' && documents.length === 0;
+      const useLiteModel =
+        fastMode && mode === 'general' && documents.length === 0 && !hasAnyImages;
       const stream = await ai.models.generateContentStream({
         model: useLiteModel ? 'gemini-3.5-flash-lite' : 'gemini-4-hydrogen',
         contents,

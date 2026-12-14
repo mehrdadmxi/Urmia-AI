@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  AudioLines,
   Mic,
   MicOff,
   PhoneOff,
@@ -10,6 +9,7 @@ import {
 } from 'lucide-react';
 import type { CopyBundle } from '../lib/i18n';
 import type { AppLang } from '../lib/models';
+import { UrmiaLogo } from './UrmiaLogo';
 import {
   hasNativeSpeechRecognition,
   speakText,
@@ -175,8 +175,8 @@ export function VoiceChatModal({
         }`}
       >
         <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <AudioLines className="h-5 w-5 text-blue-600 dark:text-cyan-400" />
+          <div className="flex items-center gap-2.5">
+            <UrmiaLogo size={28} />
             <h2
               id="voice-modal-title"
               className="font-pixel text-sm sm:text-base font-bold text-slate-950 dark:text-white"

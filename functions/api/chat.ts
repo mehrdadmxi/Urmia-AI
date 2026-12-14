@@ -1,20 +1,50 @@
 import {
   buildSystemInstruction,
-  DEFAULT_MODEL_ID,
   CLOUDFLARE_MODELS,
+  DEFAULT_MODEL_ID,
+  DEFAULT_VISION_MODEL_ID,
+  isVisionModel,
   type AppLang,
   type WorkspaceMode,
 } from '../../src/lib/models';
 
+const MOONDREAM_MODEL_ID = '@cf/moondream/moondream3.1-9B-A2B';
+
+type CloudflareContentPart =
+  | { type: 'text'; text: string }
+  | { type: 'image_url'; image_url: { url: string } };
+
+interface CloudflareChatMessage {
+  role: 'system' | 'user' | 'assistant';
+  content: string | CloudflareContentPart[];
+}
+
 interface WorkersAiBinding {
   run: (
     model: string,
-    inputs: {
-      messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>;
-      stream?: boolean;
-      max_tokens?: number;
-    }
-  ) => Promise<ReadableStream<Uint8Array> | { response?: string }>;
+    inputs:
+      | {
+          messages: CloudflareChatMessage[];
+          stream?: boolean;
+          max_tokens?: number;
+        }
+      | {
+          task: 'query' | 'caption' | 'point' | 'detect';
+          image?: string;
+          question?: string;
+          reasoning?: boolean;
+          stream?: boolean;
+        }
+  ) => Promise<
+    | ReadableStream<Uint8Array>
+    | {
+        response?: string;
+        answer?: string;
+        description?: string;
+        text?: string;
+        choices?: Array<{ message?: { content?: string } }>;
+      }
+  >;
 }
 
 interface Env {
@@ -26,14 +56,43 @@ interface PagesContext {
   env: Env;
 }
 
+interface ChatImageInput {
+  name?: string;
+  mimeType?: string;
+  dataUrl: string;
+}
+
 interface ChatRequestBody {
-  messages: Array<{ role: 'user' | 'assistant'; content: string }>;
+  messages: Array<{
+    role: 'user' | 'assistant';
+    content: string;
+    images?: ChatImageInput[];
+  }>;
   mode?: WorkspaceMode;
   model?: string;
   customPrompt?: string;
   lang?: AppLang;
   fastMode?: boolean;
   documents?: Array<{ name: string; content: string }>;
+}
+
+function extractResultText(result: unknown): string {
+  if (typeof result === 'string') return result;
+  if (!result || typeof result !== 'object') return '';
+  const obj = result as Record<string, unknown>;
+  if (typeof obj.response === 'string') return obj.response;
+  if (typeof obj.answer === 'string') return obj.answer;
+  if (typeof obj.description === 'string') return obj.description;
+  if (typeof obj.text === 'string') return obj.text;
+  const choices = obj.choices;
+  if (Array.isArray(choices) && choices.length > 0) {
+    const first = choices[0] as {
+      delta?: { content?: string };
+      message?: { content?: string };
+    };
+    return first.delta?.content ?? first.message?.content ?? '';
+  }
+  return '';
 }
 
 export const onRequestPost = async (context: PagesContext): Promise<Response> => {
@@ -72,7 +131,6 @@ export const onRequestPost = async (context: PagesContext): Promise<Response> =>
   const mode: WorkspaceMode =
     body.mode === 'coding' || body.mode === 'document' ? body.mode : 'general';
   const lang: AppLang = body.lang === 'en' ? 'en' : 'fa';
-
   const fastMode = body.fastMode !== false;
 
   const allowedModelIds = new Set(CLOUDFLARE_MODELS.map((m) => m.id));
@@ -98,31 +156,107 @@ export const onRequestPost = async (context: PagesContext): Promise<Response> =>
       : '';
 
   const sanitizedMessages = body.messages
-    .filter(
-      (m) =>
-        (m.role === 'user' || m.role === 'assistant') &&
-        typeof m.content === 'string' &&
-        m.content.trim().length > 0
-    )
+    .filter((m) => {
+      const hasText = typeof m.content === 'string' && m.content.trim().length > 0;
+      const hasImgs = Array.isArray(m.images) && m.images.length > 0;
+      return (m.role === 'user' || m.role === 'assistant') && (hasText || hasImgs);
+    })
     .slice(-14);
 
-  const cfMessages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }> = [
-    { role: 'system', content: systemInstruction },
-    ...sanitizedMessages.map((msg, idx) => {
-      const isLastUser = idx === sanitizedMessages.length - 1 && msg.role === 'user';
-      return {
-        role: msg.role,
-        content: isLastUser && docsPrefix ? `${docsPrefix}${msg.content}` : msg.content,
-      };
-    }),
-  ];
+  if (sanitizedMessages.length === 0) {
+    return new Response(JSON.stringify({ error: 'At least one non-empty message is required.' }), {
+      status: 400,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }
+
+  const imageMsgIndices = sanitizedMessages
+    .map((m, idx) =>
+      m.role === 'user' && Array.isArray(m.images) && m.images.length > 0 ? idx : -1
+    )
+    .filter((idx) => idx >= 0);
+  const activeImageIndexSet = new Set(imageMsgIndices.slice(-2));
+  const hasAnyImages = activeImageIndexSet.size > 0;
+
+  let targetModel = selectedModel;
+  if (hasAnyImages && !isVisionModel(targetModel)) {
+    targetModel = DEFAULT_VISION_MODEL_ID;
+  }
 
   try {
-    const aiResult = await env.AI.run(selectedModel, {
-      messages: cfMessages,
-      stream: true,
-      max_tokens: fastMode ? 1536 : 2048,
-    });
+    let aiResult:
+      | ReadableStream<Uint8Array>
+      | {
+          response?: string;
+          answer?: string;
+          description?: string;
+          text?: string;
+          choices?: Array<{ message?: { content?: string } }>;
+        };
+
+    if (targetModel === MOONDREAM_MODEL_ID && hasAnyImages) {
+      // Find the most recent image + question for Moondream's native task schema
+      const lastImageIdx = imageMsgIndices[imageMsgIndices.length - 1];
+      const latestImage = sanitizedMessages[lastImageIdx]?.images?.[0]?.dataUrl;
+      const lastUserMsg = [...sanitizedMessages].reverse().find((m) => m.role === 'user');
+      const rawPrompt =
+        lastUserMsg?.content.trim() ||
+        (lang === 'fa' ? 'Describe this image in detail.' : 'Describe this image in detail.');
+      const fullPrompt = docsPrefix ? `${docsPrefix}${rawPrompt}` : rawPrompt;
+      const question =
+        lang === 'fa'
+          ? `${fullPrompt}\n(Please answer in clear Persian if possible.)`
+          : fullPrompt;
+
+      aiResult = await env.AI.run(MOONDREAM_MODEL_ID, {
+        task: 'query',
+        image: latestImage,
+        question,
+        reasoning: !fastMode,
+        stream: true,
+      });
+    } else {
+      if (targetModel === MOONDREAM_MODEL_ID && !hasAnyImages) {
+        // Use Gemma 4 Vision for text-only follow-ups so multi-turn chat keeps full context
+        targetModel = DEFAULT_VISION_MODEL_ID;
+      }
+
+      const cfMessages: CloudflareChatMessage[] = [
+        { role: 'system', content: systemInstruction },
+        ...sanitizedMessages.map((msg, idx): CloudflareChatMessage => {
+          const isLastUser = idx === sanitizedMessages.length - 1 && msg.role === 'user';
+          const baseText =
+            msg.content.trim() ||
+            (lang === 'fa' ? 'این تصویر را با جزئیات تحلیل کن.' : 'Analyze this image in detail.');
+          const textContent = isLastUser && docsPrefix ? `${docsPrefix}${baseText}` : baseText;
+
+          if (activeImageIndexSet.has(idx) && Array.isArray(msg.images) && msg.images.length > 0) {
+            const parts: CloudflareContentPart[] = [
+              { type: 'text', text: textContent },
+              ...msg.images.slice(0, 4).map((img) => ({
+                type: 'image_url' as const,
+                image_url: { url: img.dataUrl },
+              })),
+            ];
+            return {
+              role: 'user',
+              content: parts,
+            };
+          }
+
+          return {
+            role: msg.role,
+            content: textContent,
+          };
+        }),
+      ];
+
+      aiResult = await env.AI.run(targetModel, {
+        messages: cfMessages,
+        stream: true,
+        max_tokens: fastMode ? 1536 : 2048,
+      });
+    }
 
     const encoder = new TextEncoder();
 
@@ -148,12 +282,8 @@ export const onRequestPost = async (context: PagesContext): Promise<Response> =>
                 if (!payload || payload === '[DONE]') continue;
 
                 try {
-                  const parsed = JSON.parse(payload) as {
-                    response?: string;
-                    choices?: Array<{ delta?: { content?: string } }>;
-                  };
-                  const text =
-                    parsed.response ?? parsed.choices?.[0]?.delta?.content ?? '';
+                  const parsed = JSON.parse(payload);
+                  const text = extractResultText(parsed);
                   if (text) {
                     controller.enqueue(
                       encoder.encode(`data: ${JSON.stringify({ text })}\n\n`)
@@ -186,10 +316,7 @@ export const onRequestPost = async (context: PagesContext): Promise<Response> =>
       });
     }
 
-    const singleText =
-      typeof aiResult === 'object' && aiResult && 'response' in aiResult
-        ? String(aiResult.response ?? '')
-        : '';
+    const singleText = extractResultText(aiResult);
 
     const singleStream = new ReadableStream<Uint8Array>({
       start(controller) {

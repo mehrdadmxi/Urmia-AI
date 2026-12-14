@@ -8,6 +8,7 @@ import {
   Copy,
   FileText,
   Globe,
+  ImagePlus,
   Menu,
   MessageSquare,
   Mic,
@@ -37,8 +38,9 @@ import {
   type AppTheme,
   type WorkspaceMode,
 } from '../lib/models';
-import type { AttachedDocument, Conversation } from '../lib/storage';
+import type { AttachedDocument, AttachedImage, Conversation } from '../lib/storage';
 import { MarkdownRenderer } from './MarkdownRenderer';
+import { UrmiaLogo } from './UrmiaLogo';
 
 interface ChatWorkspaceProps {
   conversation: Conversation;
@@ -49,6 +51,7 @@ interface ChatWorkspaceProps {
   runtimeLabel: string;
   isStreaming: boolean;
   attachedDocs: AttachedDocument[];
+  attachedImages: AttachedImage[];
   attachmentError: string | null;
   copy: CopyBundle;
   onToggleSidebar: () => void;
@@ -62,6 +65,7 @@ interface ChatWorkspaceProps {
   onModelChange: (modelId: string) => void;
   onAttachFiles: (files: FileList | File[]) => void;
   onRemoveDoc: (id: string) => void;
+  onRemoveImage: (id: string) => void;
   onDismissAttachmentError: () => void;
   onSendMessage: (text: string) => void;
   onStopStreaming: () => void;
@@ -77,6 +81,7 @@ export function ChatWorkspace({
   runtimeLabel,
   isStreaming,
   attachedDocs,
+  attachedImages,
   attachmentError,
   copy,
   onToggleSidebar,
@@ -90,6 +95,7 @@ export function ChatWorkspace({
   onModelChange,
   onAttachFiles,
   onRemoveDoc,
+  onRemoveImage,
   onDismissAttachmentError,
   onSendMessage,
   onStopStreaming,
@@ -102,8 +108,10 @@ export function ChatWorkspace({
   const [dictationInterim, setDictationInterim] = useState('');
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const [speakingMessageId, setSpeakingMessageId] = useState<string | null>(null);
+  const [lightboxImage, setLightboxImage] = useState<{ src: string; alt: string } | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const imageInputRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const dictationRef = useRef<VoiceListenHandle | null>(null);
@@ -133,14 +141,17 @@ export function ChatWorkspace({
       setDictationInterim('');
     }
     const combined = `${input} ${dictationInterim}`.trim();
-    if (!combined && attachedDocs.length === 0) return;
+    if (!combined && attachedDocs.length === 0 && attachedImages.length === 0) return;
     if (isStreaming) return;
-    onSendMessage(
-      combined ||
-        (lang === 'fa'
-          ? 'لطفاً اسناد پیوست‌شده را تحلیل و خلاصه‌سازی کن.'
-          : 'Please analyze and summarize the attached documents.')
-    );
+    const defaultPrompt =
+      attachedImages.length > 0 && attachedDocs.length === 0
+        ? lang === 'fa'
+          ? 'لطفاً این تصویر را با جزئیات بررسی و تحلیل کن.'
+          : 'Please inspect and analyze this image in detail.'
+        : lang === 'fa'
+          ? 'لطفاً فایل‌های پیوست‌شده را تحلیل و خلاصه‌سازی کن.'
+          : 'Please analyze and summarize the attached files.';
+    onSendMessage(combined || defaultPrompt);
     setInput('');
     setDictationInterim('');
   };
@@ -216,6 +227,21 @@ export function ChatWorkspace({
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       handleSubmit();
+    }
+  };
+
+  const handlePaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const items = Array.from(e.clipboardData?.items ?? []);
+    const pastedImages: File[] = [];
+    for (const item of items) {
+      if (item.kind === 'file' && item.type.startsWith('image/')) {
+        const file = item.getAsFile();
+        if (file) pastedImages.push(file);
+      }
+    }
+    if (pastedImages.length > 0) {
+      e.preventDefault();
+      onAttachFiles(pastedImages);
     }
   };
 
@@ -301,14 +327,20 @@ export function ChatWorkspace({
             <Menu className="h-4 w-4" />
           </button>
 
+          <UrmiaLogo size={34} className="lg:hidden" />
+
           <div className="min-w-0">
             <h1 className="truncate text-sm font-semibold text-slate-950 dark:text-white">
               {conversation.title}
             </h1>
             <div className="flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300">
               <span className="truncate">{runtimeLabel}</span>
-              <span aria-hidden="true">·</span>
-              <span className="truncate">{copy.modes[conversation.mode].label}</span>
+              <span aria-hidden="true" className="hidden sm:inline">
+                ·
+              </span>
+              <span className="hidden sm:inline truncate">
+                {copy.modes[conversation.mode].label}
+              </span>
             </div>
           </div>
         </div>
@@ -364,14 +396,16 @@ export function ChatWorkspace({
                   key={id}
                   type="button"
                   onClick={() => onModeChange(id)}
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                  title={label}
+                  aria-label={label}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 sm:px-3 py-1.5 text-xs font-medium transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                     active
                       ? 'glass-3d-primary text-white'
                       : 'text-slate-800 dark:text-slate-100 hover:text-slate-950 dark:hover:text-white'
                   }`}
                 >
                   <Icon className="h-3.5 w-3.5 shrink-0" />
-                  <span>{label}</span>
+                  <span className="hidden sm:inline">{label}</span>
                 </button>
               );
             })}
@@ -388,7 +422,7 @@ export function ChatWorkspace({
               id="cf-model-select"
               value={conversation.model}
               onChange={(e) => onModelChange(e.target.value)}
-              className="glass-ultra-control h-9 max-w-[240px] rounded-xl px-2.5 text-xs font-semibold text-slate-950 dark:text-slate-100 focus:border-blue-600 focus:outline-none"
+              className="glass-ultra-control h-9 max-w-[260px] rounded-xl px-2.5 text-xs font-semibold text-slate-950 dark:text-slate-100 focus:border-blue-600 focus:outline-none"
             >
               {CLOUDFLARE_MODELS.map((m) => (
                 <option key={m.id} value={m.id}>
@@ -410,42 +444,51 @@ export function ChatWorkspace({
       >
         <div className="mx-auto max-w-3xl">
           {conversation.messages.length === 0 ? (
-            <div className="py-8 sm:py-14 space-y-8">
-              <div className="glass-3d-card mx-auto max-w-xl space-y-3 rounded-2xl px-6 py-6 text-center">
-                <h2 className="font-pixel text-2xl sm:text-3xl font-bold tracking-tight text-slate-950 dark:text-white [text-wrap:balance]">
-                  {copy.emptyTitle}
-                </h2>
-                <p className="mx-auto max-w-xl text-sm sm:text-[15px] leading-relaxed text-slate-800 dark:text-slate-200">
-                  {copy.emptySubtitle}
-                </p>
+            <>
+              <div className="flex sm:hidden min-h-[38vh] items-center justify-center">
+                <UrmiaLogo size={56} className="opacity-90" />
               </div>
 
-              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
-                {copy.quickPrompts.map((item, idx) => (
-                  <button
-                    key={idx}
-                    type="button"
-                    onClick={() => {
-                      onModeChange(item.mode);
-                      onSendMessage(item.prompt);
-                    }}
-                    className="glass-3d-card pointer-events-auto flex flex-col justify-between rounded-2xl p-4 text-start transition-transform duration-150 hover:-translate-y-0.5 active:translate-y-0 cursor-pointer"
-                  >
-                    <div className="relative z-10 space-y-1.5">
-                      <div className="font-pixel text-[11px] font-semibold text-blue-700 dark:text-blue-400">
-                        {copy.modes[item.mode].label}
+              <div className="hidden sm:block py-8 sm:py-14 space-y-8">
+                <div className="glass-3d-card mx-auto max-w-xl space-y-3 rounded-2xl px-6 py-6 text-center">
+                  <div className="flex justify-center">
+                    <UrmiaLogo size={52} />
+                  </div>
+                  <h2 className="font-pixel text-2xl sm:text-3xl font-bold tracking-tight text-slate-950 dark:text-white [text-wrap:balance]">
+                    {copy.emptyTitle}
+                  </h2>
+                  <p className="mx-auto max-w-xl text-sm sm:text-[15px] leading-relaxed text-slate-800 dark:text-slate-200">
+                    {copy.emptySubtitle}
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
+                  {copy.quickPrompts.map((item, idx) => (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={() => {
+                        onModeChange(item.mode);
+                        onSendMessage(item.prompt);
+                      }}
+                      className="glass-3d-card pointer-events-auto flex flex-col justify-between rounded-2xl p-4 text-start transition-transform duration-150 hover:-translate-y-0.5 active:translate-y-0 cursor-pointer"
+                    >
+                      <div className="relative z-10 space-y-1.5">
+                        <div className="font-pixel text-[11px] font-semibold text-blue-700 dark:text-blue-400">
+                          {copy.modes[item.mode].label}
+                        </div>
+                        <div className="text-sm font-semibold text-slate-950 dark:text-white">
+                          {item.title}
+                        </div>
+                        <p className="text-xs leading-relaxed text-slate-700 dark:text-slate-300 line-clamp-3">
+                          {item.prompt}
+                        </p>
                       </div>
-                      <div className="text-sm font-semibold text-slate-950 dark:text-white">
-                        {item.title}
-                      </div>
-                      <p className="text-xs leading-relaxed text-slate-700 dark:text-slate-300 line-clamp-3">
-                        {item.prompt}
-                      </p>
-                    </div>
-                  </button>
-                ))}
+                    </button>
+                  ))}
+                </div>
               </div>
-            </div>
+            </>
           ) : (
             <div className="space-y-6">
               {conversation.messages.map((msg, idx) => {
@@ -550,6 +593,27 @@ export function ChatWorkspace({
                         </div>
                       )}
                     </div>
+
+                    {msg.images && msg.images.length > 0 && (
+                      <div className="mb-3 flex flex-wrap gap-2.5">
+                        {msg.images.map((img, iIdx) => (
+                          <button
+                            key={iIdx}
+                            type="button"
+                            onClick={() =>
+                              setLightboxImage({ src: img.dataUrl, alt: img.name })
+                            }
+                            className="group relative overflow-hidden rounded-xl border border-slate-900/15 dark:border-white/15 bg-black/15 cursor-pointer"
+                          >
+                            <img
+                              src={img.dataUrl}
+                              alt={img.name}
+                              className="max-h-52 max-w-[240px] object-cover transition-transform duration-150 group-hover:scale-[1.02]"
+                            />
+                          </button>
+                        ))}
+                      </div>
+                    )}
 
                     {msg.documents && msg.documents.length > 0 && (
                       <div className="mb-3 flex flex-wrap gap-2 text-xs text-slate-700 dark:text-slate-200">
@@ -680,8 +744,32 @@ export function ChatWorkspace({
             </div>
           )}
 
-          {attachedDocs.length > 0 && (
+          {(attachedImages.length > 0 || attachedDocs.length > 0) && (
             <div className="flex flex-wrap items-center gap-2">
+              {attachedImages.map((img) => (
+                <div
+                  key={img.id}
+                  className="glass-3d-btn relative inline-flex items-center gap-2 rounded-xl p-1.5 pe-2 text-xs text-slate-900 dark:text-slate-100"
+                >
+                  <img
+                    src={img.dataUrl}
+                    alt={img.name}
+                    className="h-10 w-10 rounded-lg object-cover border border-slate-900/10 dark:border-white/15 shrink-0"
+                  />
+                  <span className="max-w-[110px] truncate font-medium">
+                    {img.name}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onRemoveImage(img.id)}
+                    aria-label={copy.removeImage}
+                    className="rounded p-0.5 text-slate-600 hover:text-red-700 dark:text-slate-300 dark:hover:text-red-400 cursor-pointer"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              ))}
+
               {attachedDocs.map((doc) => (
                 <div
                   key={doc.id}
@@ -718,6 +806,7 @@ export function ChatWorkspace({
                 setInput(e.target.value);
               }}
               onKeyDown={handleKeyDown}
+              onPaste={handlePaste}
               placeholder={copy.modes[conversation.mode].placeholder}
               className="max-h-[190px] min-h-[56px] w-full resize-none bg-transparent px-1.5 py-1 text-[15px] sm:text-base font-medium leading-6 text-slate-950 dark:text-white placeholder:text-slate-600 dark:placeholder:text-slate-300/80 focus:outline-none"
             />
@@ -728,7 +817,21 @@ export function ChatWorkspace({
                   ref={fileInputRef}
                   type="file"
                   multiple
-                  accept=".txt,.md,.markdown,.csv,.tsv,.json,.jsonl,.pdf,.ts,.tsx,.js,.jsx,.py,.html,.css,.sql,.yml,.yaml,.toml,.xml,.log"
+                  accept=".png,.jpg,.jpeg,.webp,.gif,.txt,.md,.markdown,.csv,.tsv,.json,.jsonl,.pdf,.ts,.tsx,.js,.jsx,.py,.html,.css,.sql,.yml,.yaml,.toml,.xml,.log"
+                  className="hidden"
+                  onChange={(e) => {
+                    if (e.target.files && e.target.files.length > 0) {
+                      onAttachFiles(e.target.files);
+                    }
+                    e.target.value = '';
+                  }}
+                />
+
+                <input
+                  ref={imageInputRef}
+                  type="file"
+                  multiple
+                  accept="image/png,image/jpeg,image/webp,image/gif"
                   className="hidden"
                   onChange={(e) => {
                     if (e.target.files && e.target.files.length > 0) {
@@ -740,13 +843,24 @@ export function ChatWorkspace({
 
                 <button
                   type="button"
+                  onClick={() => imageInputRef.current?.click()}
+                  title={copy.attachImage}
+                  aria-label={copy.attachImage}
+                  className="glass-3d-btn inline-flex h-10 items-center gap-1.5 rounded-xl px-2.5 sm:px-3 text-xs font-semibold text-slate-800 dark:text-slate-100 cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <ImagePlus className="h-4 w-4 text-lime-600 dark:text-lime-400" />
+                  <span className="hidden sm:inline">{copy.attachImage}</span>
+                </button>
+
+                <button
+                  type="button"
                   onClick={() => fileInputRef.current?.click()}
                   title={copy.attachFiles}
                   aria-label={copy.attachFiles}
                   className="glass-3d-btn inline-flex h-10 items-center gap-1.5 rounded-xl px-2.5 sm:px-3 text-xs font-semibold text-slate-800 dark:text-slate-100 cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <Paperclip className="h-4 w-4 text-blue-600 dark:text-blue-400" />
-                  <span className="hidden sm:inline">{copy.attachShort}</span>
+                  <span className="hidden md:inline">{copy.attachShort}</span>
                 </button>
 
                 <button
@@ -783,7 +897,7 @@ export function ChatWorkspace({
                   className="glass-3d-btn inline-flex h-10 items-center gap-1.5 rounded-xl px-2.5 sm:px-3 text-xs font-semibold text-slate-900 dark:text-slate-100 cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <AudioLines className="h-4 w-4 text-blue-600 dark:text-cyan-400" />
-                  <span className="font-pixel">{copy.voiceCallButton}</span>
+                  <span className="font-pixel hidden sm:inline">{copy.voiceCallButton}</span>
                 </button>
               </div>
 
@@ -801,7 +915,12 @@ export function ChatWorkspace({
                 <button
                   type="button"
                   onClick={handleSubmit}
-                  disabled={!input.trim() && !dictationInterim.trim() && attachedDocs.length === 0}
+                  disabled={
+                    !input.trim() &&
+                    !dictationInterim.trim() &&
+                    attachedDocs.length === 0 &&
+                    attachedImages.length === 0
+                  }
                   aria-label={copy.send}
                   className="glass-3d-primary inline-flex h-10 items-center gap-2 rounded-xl disabled:opacity-45 disabled:shadow-none px-4 sm:px-5 text-xs sm:text-sm font-semibold text-white cursor-pointer disabled:cursor-not-allowed whitespace-nowrap shrink-0"
                 >
@@ -813,6 +932,32 @@ export function ChatWorkspace({
           </div>
         </div>
       </div>
+
+      {lightboxImage && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-md"
+          onClick={() => setLightboxImage(null)}
+        >
+          <div
+            className="glass-3d-card relative max-h-[90vh] max-w-4xl overflow-hidden rounded-2xl p-2"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => setLightboxImage(null)}
+              aria-label={copy.close}
+              className="glass-3d-btn absolute top-3 end-3 z-10 rounded-xl p-1.5 text-slate-900 dark:text-white cursor-pointer"
+            >
+              <X className="h-4 w-4" />
+            </button>
+            <img
+              src={lightboxImage.src}
+              alt={lightboxImage.alt}
+              className="max-h-[82vh] w-auto rounded-xl object-contain"
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

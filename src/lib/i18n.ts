@@ -41,12 +41,16 @@ export interface CopyBundle {
   modelLabel: string;
   modelPreviewHint: string;
   attachFiles: string;
+  attachImage: string;
   dropHint: string;
   attachedDocs: string;
   removeDoc: string;
+  removeImage: string;
   fileTooLarge: string;
   unsupportedFile: string;
   pdfReadError: string;
+  imageReadError: string;
+  visionAutoSwitched: string;
   send: string;
   stop: string;
   copy: string;
@@ -167,13 +171,17 @@ export const COPY: Record<AppLang, CopyBundle> = {
     modelLabel: 'مدل کلودفلر',
     modelPreviewHint:
       'مدل انتخاب‌شده در استقرار کلودفلر استفاده می‌شود؛ در این پیش‌نمایش زنده پاسخ‌ها از سرور محلی تامین می‌گردد.',
-    attachFiles: 'پیوست سند یا کد',
-    dropHint: 'فایل را اینجا رها کنید (TXT, MD, PDF, JSON, CSV, Code)',
+    attachFiles: 'پیوست تصویر، سند یا کد',
+    attachImage: 'تحلیل تصویر',
+    dropHint: 'فایل یا تصویر را اینجا رها کنید (PNG, JPG, WEBP, PDF, TXT, Code)',
     attachedDocs: 'اسناد پیوست‌شده',
     removeDoc: 'حذف پیوست',
-    fileTooLarge: 'حجم فایل نباید بیشتر از ۴ مگابایت باشد.',
+    removeImage: 'حذف تصویر',
+    fileTooLarge: 'حجم سند حداکثر ۴ مگابایت و تصویر حداکثر ۱۰ مگابایت است.',
     unsupportedFile: 'فرمت این فایل پشتیبانی نمی‌شود.',
     pdfReadError: 'خواندن متن از فایل PDF انجام نشد.',
+    imageReadError: 'خواندن یا پردازش این تصویر انجام نشد.',
+    visionAutoSwitched: 'برای تحلیل تصویر، مدل به Gemma 4 Vision تغییر یافت (می‌توانید Moondream 3.1 را هم انتخاب کنید).',
     send: 'ارسال',
     stop: 'توقف',
     copy: 'کپی',
@@ -307,13 +315,17 @@ export const COPY: Record<AppLang, CopyBundle> = {
     modelLabel: 'Cloudflare Model',
     modelPreviewHint:
       'Selected model runs on Cloudflare Workers AI after deploy; live preview routes through the local server.',
-    attachFiles: 'Attach document or code',
-    dropHint: 'Drop files here (TXT, MD, PDF, JSON, CSV, Code)',
+    attachFiles: 'Attach image, document, or code',
+    attachImage: 'Vision Image',
+    dropHint: 'Drop images or files here (PNG, JPG, WEBP, PDF, TXT, Code)',
     attachedDocs: 'Attached Documents',
     removeDoc: 'Remove attachment',
-    fileTooLarge: 'File size must be under 4 MB.',
+    removeImage: 'Remove image',
+    fileTooLarge: 'Documents must be under 4 MB and images under 10 MB.',
     unsupportedFile: 'This file format is not supported.',
     pdfReadError: 'Could not extract text from the PDF file.',
+    imageReadError: 'Could not read or process this image.',
+    visionAutoSwitched: 'Switched to Gemma 4 Vision for image analysis (Moondream 3.1 is also available).',
     send: 'Send',
     stop: 'Stop',
     copy: 'Copy',

@@ -6,10 +6,16 @@ import { Sidebar } from './components/Sidebar';
 import { VoiceChatModal } from './components/VoiceChatModal';
 import {
   DocumentParseError,
+  isImageFile,
   parseUploadedFile,
+  parseUploadedImage,
 } from './lib/documents';
 import { COPY } from './lib/i18n';
-import type { WorkspaceMode } from './lib/models';
+import {
+  DEFAULT_VISION_MODEL_ID,
+  isVisionModel,
+  type WorkspaceMode,
+} from './lib/models';
 import { speakText, stopSpeaking } from './lib/voice';
 import {
   applyDocumentAppearance,
@@ -22,9 +28,17 @@ import {
   saveSettings,
   type AppSettings,
   type AttachedDocument,
+  type AttachedImage,
   type ChatMessage,
+  type ChatMessageImage,
   type Conversation,
 } from './lib/storage';
+
+interface ApiHistoryMessage {
+  role: 'user' | 'assistant';
+  content: string;
+  images?: ChatMessageImage[];
+}
 
 export default function App() {
   const [settings, setSettings] = useState<AppSettings>(() => loadSettings());
@@ -45,6 +59,7 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [voiceCallOpen, setVoiceCallOpen] = useState(false);
   const [attachedDocs, setAttachedDocs] = useState<AttachedDocument[]>([]);
+  const [attachedImages, setAttachedImages] = useState<AttachedImage[]>([]);
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
   const [isStreaming, setIsStreaming] = useState(false);
   const [runtimeKind, setRuntimeKind] = useState<'preview' | 'cloudflare'>('preview');
@@ -86,7 +101,7 @@ export default function App() {
     setToast(message);
     window.setTimeout(() => {
       setToast((prev) => (prev === message ? null : prev));
-    }, 2600);
+    }, 3000);
   };
 
   const activeConversation =
@@ -114,6 +129,7 @@ export default function App() {
     setConversations((prev) => [fresh, ...prev]);
     setActiveId(fresh.id);
     setAttachedDocs([]);
+    setAttachedImages([]);
     setAttachmentError(null);
   };
 
@@ -153,6 +169,7 @@ export default function App() {
     setConversations([fresh]);
     setActiveId(fresh.id);
     setAttachedDocs([]);
+    setAttachedImages([]);
   };
 
   const handleExport = () => {
@@ -186,17 +203,25 @@ export default function App() {
     setAttachmentError(null);
     const files = Array.from(fileList);
     const parsedDocs: AttachedDocument[] = [];
+    const parsedImgs: AttachedImage[] = [];
 
     for (const file of files) {
       try {
-        const doc = await parseUploadedFile(file);
-        parsedDocs.push(doc);
+        if (isImageFile(file)) {
+          const img = await parseUploadedImage(file);
+          parsedImgs.push(img);
+        } else {
+          const doc = await parseUploadedFile(file);
+          parsedDocs.push(doc);
+        }
       } catch (err) {
         if (err instanceof DocumentParseError) {
           if (err.code === 'FILE_TOO_LARGE') {
             setAttachmentError(copy.fileTooLarge);
           } else if (err.code === 'PDF_READ_ERROR') {
             setAttachmentError(copy.pdfReadError);
+          } else if (err.code === 'IMAGE_READ_ERROR') {
+            setAttachmentError(copy.imageReadError);
           } else {
             setAttachmentError(copy.unsupportedFile);
           }
@@ -209,11 +234,21 @@ export default function App() {
     if (parsedDocs.length > 0) {
       setAttachedDocs((prev) => [...prev, ...parsedDocs]);
     }
+    if (parsedImgs.length > 0) {
+      setAttachedImages((prev) => [...prev, ...parsedImgs].slice(0, 4));
+      if (activeConversation && !isVisionModel(activeConversation.model)) {
+        updateConversation(activeConversation.id, (conv) => ({
+          ...conv,
+          model: DEFAULT_VISION_MODEL_ID,
+        }));
+        showToast(copy.visionAutoSwitched);
+      }
+    }
   };
 
   const streamAssistantReply = async (
     targetConversationId: string,
-    historyForApi: Array<{ role: 'user' | 'assistant'; content: string }>,
+    historyForApi: ApiHistoryMessage[],
     mode: WorkspaceMode,
     model: string,
     docsForRequest: AttachedDocument[],
@@ -358,7 +393,9 @@ export default function App() {
     stopSpeaking();
 
     const docsSnapshot = [...attachedDocs];
+    const imagesSnapshot = [...attachedImages];
     setAttachedDocs([]);
+    setAttachedImages([]);
     setAttachmentError(null);
 
     const userMsg: ChatMessage = {
@@ -370,6 +407,14 @@ export default function App() {
         name: d.name,
         charCount: d.content.length,
       })),
+      images:
+        imagesSnapshot.length > 0
+          ? imagesSnapshot.map((img) => ({
+              name: img.name,
+              mimeType: img.mimeType,
+              dataUrl: img.dataUrl,
+            }))
+          : undefined,
     };
 
     const assistantMsg: ChatMessage = {
@@ -393,11 +438,16 @@ export default function App() {
       messages: nextMessages,
     }));
 
-    const historyForApi = [...activeConversation.messages, userMsg]
-      .filter((m) => !m.error && m.content.trim().length > 0)
+    const historyForApi: ApiHistoryMessage[] = [...activeConversation.messages, userMsg]
+      .filter(
+        (m) =>
+          !m.error &&
+          (m.content.trim().length > 0 || Boolean(m.images && m.images.length > 0))
+      )
       .map((m) => ({
         role: m.role,
         content: m.content,
+        images: m.images,
       }));
 
     const replyText = await streamAssistantReply(
@@ -438,11 +488,16 @@ export default function App() {
       messages: [...trimmedHistory, freshAssistant],
     }));
 
-    const historyForApi = trimmedHistory
-      .filter((m) => !m.error && m.content.trim().length > 0)
+    const historyForApi: ApiHistoryMessage[] = trimmedHistory
+      .filter(
+        (m) =>
+          !m.error &&
+          (m.content.trim().length > 0 || Boolean(m.images && m.images.length > 0))
+      )
       .map((m) => ({
         role: m.role,
         content: m.content,
+        images: m.images,
       }));
 
     await streamAssistantReply(
@@ -493,6 +548,7 @@ export default function App() {
           runtimeLabel={runtimeLabel}
           isStreaming={isStreaming}
           attachedDocs={attachedDocs}
+          attachedImages={attachedImages}
           attachmentError={attachmentError}
           copy={copy}
           onToggleSidebar={() => setSidebarOpen((v) => !v)}
@@ -540,6 +596,9 @@ export default function App() {
           onAttachFiles={handleAttachFiles}
           onRemoveDoc={(id) =>
             setAttachedDocs((prev) => prev.filter((d) => d.id !== id))
+          }
+          onRemoveImage={(id) =>
+            setAttachedImages((prev) => prev.filter((img) => img.id !== id))
           }
           onDismissAttachmentError={() => setAttachmentError(null)}
           onSendMessage={(text) => void handleSendMessage(text)}
