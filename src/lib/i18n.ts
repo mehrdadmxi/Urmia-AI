@@ -81,6 +81,23 @@ export interface CopyBundle {
   attachShort: string;
   speedFast: string;
   speedDeep: string;
+  voiceInputStart: string;
+  voiceInputStop: string;
+  voiceCallTitle: string;
+  voiceCallButton: string;
+  voiceCallListening: string;
+  voiceCallThinking: string;
+  voiceCallSpeaking: string;
+  voiceCallPaused: string;
+  voiceCallSendNow: string;
+  voiceCallResume: string;
+  voiceCallPause: string;
+  voiceCallEnd: string;
+  voiceCallHint: string;
+  voiceMicError: string;
+  voiceListen: string;
+  voiceStopListen: string;
+  voiceAutoRead: string;
 }
 
 export const COPY: Record<AppLang, CopyBundle> = {
@@ -126,7 +143,7 @@ export const COPY: Record<AppLang, CopyBundle> = {
     },
     emptyTitle: 'دستیار هوش مصنوعی شخصی شما',
     emptySubtitle:
-      'چندکاره برای گفتگو، کدنویسی و تحلیل اسناد؛ با تاریخچه محلی در مرورگر و آماده استقرار رایگان روی Cloudflare Workers AI.',
+      'دستیار شخصی چندکاره برای گفتگو، کدنویسی، مکالمه صوتی و تحلیل اسناد با تاریخچه محلی در مرورگر شما.',
     quickPrompts: [
       {
         mode: 'coding',
@@ -206,6 +223,23 @@ export const COPY: Record<AppLang, CopyBundle> = {
     attachShort: 'پیوست فایل',
     speedFast: 'پاسخ فوق‌سریع',
     speedDeep: 'تحلیل عمیق',
+    voiceInputStart: 'ورودی صوتی (میکروفون)',
+    voiceInputStop: 'توقف ضبط صدا',
+    voiceCallTitle: 'گفتگوی صوتی زنده با Urmia AI',
+    voiceCallButton: 'مکالمه صوتی',
+    voiceCallListening: 'در حال گوش دادن به صدای شما...',
+    voiceCallThinking: 'در حال پردازش پاسخ...',
+    voiceCallSpeaking: 'Urmia AI در حال پاسخ‌گویی صوتی...',
+    voiceCallPaused: 'میکروفون متوقف است',
+    voiceCallSendNow: 'ارسال صحبت',
+    voiceCallResume: 'شروع مجدد گوش دادن',
+    voiceCallPause: 'توقف میکروفون',
+    voiceCallEnd: 'پایان مکالمه',
+    voiceCallHint: 'صحبت کنید؛ پس از مکث، پیام شما به‌صورت خودکار ارسال و پاسخ به شکل صوتی خوانده می‌شود.',
+    voiceMicError: 'دسترسی به میکروفون برقرار نشد. مجوز میکروفون مرورگر را بررسی کنید.',
+    voiceListen: 'پخش صوتی',
+    voiceStopListen: 'توقف صدا',
+    voiceAutoRead: 'پخش خودکار صدا',
   },
   en: {
     brandName: 'Urmia AI',
@@ -249,7 +283,7 @@ export const COPY: Record<AppLang, CopyBundle> = {
     },
     emptyTitle: 'Your Personal Open-Source AI',
     emptySubtitle:
-      'Built for chat, coding, and document analysis with local browser storage and zero-config deployment on Cloudflare Workers AI.',
+      'Your personal AI workspace for chat, coding, voice conversation, and document analysis with fast local browser storage.',
     quickPrompts: [
       {
         mode: 'coding',
@@ -329,5 +363,22 @@ export const COPY: Record<AppLang, CopyBundle> = {
     attachShort: 'Attach',
     speedFast: 'Ultra-Fast',
     speedDeep: 'Deep Mode',
+    voiceInputStart: 'Voice dictation (Microphone)',
+    voiceInputStop: 'Stop listening',
+    voiceCallTitle: 'Live Voice Conversation with Urmia AI',
+    voiceCallButton: 'Voice Talk',
+    voiceCallListening: 'Listening to your voice...',
+    voiceCallThinking: 'Generating reply...',
+    voiceCallSpeaking: 'Urmia AI is speaking...',
+    voiceCallPaused: 'Microphone paused',
+    voiceCallSendNow: 'Send speech',
+    voiceCallResume: 'Resume listening',
+    voiceCallPause: 'Pause mic',
+    voiceCallEnd: 'End Voice Chat',
+    voiceCallHint: 'Speak naturally; your words are sent automatically and replies are spoken back aloud.',
+    voiceMicError: 'Could not access the microphone. Check browser microphone permissions.',
+    voiceListen: 'Listen',
+    voiceStopListen: 'Stop',
+    voiceAutoRead: 'Auto-speak',
   },
 };

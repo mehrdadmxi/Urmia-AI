@@ -39,34 +39,57 @@ export interface AppSettings {
   defaultModel: string;
   customPrompt: string;
   fastMode: boolean;
+  autoSpeak: boolean;
 }
 
 const CONVERSATIONS_KEY = 'parsedge_conversations_v1';
-const SETTINGS_KEY = 'parsedge_settings_v2';
+const SETTINGS_KEY = 'parsedge_settings_v3';
+const LEGACY_SETTINGS_KEY = 'parsedge_settings_v2';
 
 export const DEFAULT_SETTINGS: AppSettings = {
   lang: 'fa',
-  theme: 'light',
+  theme: 'dark',
   defaultModel: DEFAULT_MODEL_ID,
   customPrompt: '',
   fastMode: true,
+  autoSpeak: false,
 };
 
 export function loadSettings(): AppSettings {
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
-    if (!raw) return DEFAULT_SETTINGS;
-    const parsed = JSON.parse(raw) as Partial<AppSettings>;
-    return {
-      lang: parsed.lang === 'en' ? 'en' : 'fa',
-      theme: parsed.theme === 'light' ? 'light' : 'dark',
-      defaultModel:
-        typeof parsed.defaultModel === 'string' && parsed.defaultModel.length > 0
-          ? parsed.defaultModel
-          : DEFAULT_MODEL_ID,
-      customPrompt: typeof parsed.customPrompt === 'string' ? parsed.customPrompt : '',
-      fastMode: typeof parsed.fastMode === 'boolean' ? parsed.fastMode : true,
-    };
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<AppSettings>;
+      return {
+        lang: parsed.lang === 'en' ? 'en' : 'fa',
+        theme: parsed.theme === 'light' ? 'light' : 'dark',
+        defaultModel:
+          typeof parsed.defaultModel === 'string' && parsed.defaultModel.length > 0
+            ? parsed.defaultModel
+            : DEFAULT_MODEL_ID,
+        customPrompt: typeof parsed.customPrompt === 'string' ? parsed.customPrompt : '',
+        fastMode: typeof parsed.fastMode === 'boolean' ? parsed.fastMode : true,
+        autoSpeak: typeof parsed.autoSpeak === 'boolean' ? parsed.autoSpeak : false,
+      };
+    }
+
+    const legacyRaw = localStorage.getItem(LEGACY_SETTINGS_KEY);
+    if (legacyRaw) {
+      const legacy = JSON.parse(legacyRaw) as Partial<AppSettings>;
+      return {
+        lang: legacy.lang === 'en' ? 'en' : 'fa',
+        theme: 'dark',
+        defaultModel:
+          typeof legacy.defaultModel === 'string' && legacy.defaultModel.length > 0
+            ? legacy.defaultModel
+            : DEFAULT_MODEL_ID,
+        customPrompt: typeof legacy.customPrompt === 'string' ? legacy.customPrompt : '',
+        fastMode: typeof legacy.fastMode === 'boolean' ? legacy.fastMode : true,
+        autoSpeak: typeof legacy.autoSpeak === 'boolean' ? legacy.autoSpeak : false,
+      };
+    }
+
+    return DEFAULT_SETTINGS;
   } catch {
     return DEFAULT_SETTINGS;
   }

@@ -179,6 +179,7 @@ export function SettingsModal({
                 defaultModel,
                 customPrompt,
                 fastMode: settings.fastMode,
+                autoSpeak: settings.autoSpeak,
               });
               onClose();
             }}

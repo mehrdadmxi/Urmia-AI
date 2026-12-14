@@ -35,24 +35,49 @@ const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT || 3000);
 
+let cachedAi: GoogleGenAI | null = null;
+let cachedTtsAi: GoogleGenAI | null = null;
+
 function getGeminiClient(): GoogleGenAI {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
     throw new Error('GEMINI_API_KEY is not configured in the server environment.');
   }
-  return new GoogleGenAI({
-    apiKey,
-    httpOptions: {
-      headers: {
-        'User-Agent': 'aistudio-build',
+  if (!cachedAi) {
+    cachedAi = new GoogleGenAI({
+      apiKey,
+      httpOptions: {
+        headers: {
+          'User-Agent': 'aistudio-build',
+        },
       },
-    },
-  });
+    });
+  }
+  return cachedAi;
+}
+
+function getTtsClient(): GoogleGenAI {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) {
+    throw new Error('GEMINI_API_KEY is not configured in the server environment.');
+  }
+  if (!cachedTtsAi) {
+    cachedTtsAi = new GoogleGenAI({
+      apiKey,
+      apiVersion: 'v1beta',
+      httpOptions: {
+        headers: {
+          'User-Agent': 'aistudio-build',
+        },
+      },
+    });
+  }
+  return cachedTtsAi;
 }
 
 async function startServer() {
   const app = express();
-  app.use(express.json({ limit: '4mb' }));
+  app.use(express.json({ limit: '10mb' }));
 
   app.get('/api/health', (_req, res) => {
     res.json({
@@ -165,6 +190,106 @@ async function startServer() {
         res.write('data: [DONE]\n\n');
         res.end();
       }
+    }
+  });
+
+  app.post('/api/voice/transcribe', async (req, res) => {
+    const body = req.body as
+      | { audioBase64?: string; mimeType?: string; lang?: AppLang }
+      | undefined;
+    const audioBase64 = body?.audioBase64?.trim();
+    if (!audioBase64) {
+      res.status(400).json({ error: 'audioBase64 is required.' });
+      return;
+    }
+
+    const mimeType = body?.mimeType?.trim() || 'audio/webm';
+    const lang: AppLang = body?.lang === 'en' ? 'en' : 'fa';
+
+    try {
+      const ai = getGeminiClient();
+      const response = await ai.models.generateContent({
+        model: 'gemini-3.5-transcribe',
+        contents: {
+          parts: [
+            {
+              inlineData: {
+                mimeType,
+                data: audioBase64,
+              },
+            },
+            {
+              text:
+                lang === 'fa'
+                  ? 'Transcribe this spoken audio accurately in Persian or English. Return only the spoken text without timestamps or extra commentary.'
+                  : 'Transcribe this spoken audio accurately. Return only the spoken text without timestamps or extra commentary.',
+            },
+          ],
+        },
+      });
+      res.json({ text: (response.text ?? '').trim() });
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : 'Audio transcription failed.';
+      res.status(500).json({ error: message });
+    }
+  });
+
+  app.post('/api/voice/tts', async (req, res) => {
+    const body = req.body as { text?: string; lang?: AppLang } | undefined;
+    const text = body?.text?.trim();
+    if (!text) {
+      res.status(400).json({ error: 'text is required.' });
+      return;
+    }
+
+    const lang: AppLang = body?.lang === 'en' ? 'en' : 'fa';
+
+    try {
+      const ttsAi = getTtsClient();
+      const response = await ttsAi.models.generateContent({
+        model: 'gemini-3.8-flash-lite-tts',
+        contents: [
+          {
+            role: 'user',
+            parts: [
+              {
+                text: text.slice(0, 2000),
+                speechMetadata: {
+                  style:
+                    lang === 'fa'
+                      ? 'Clear, natural, warm Persian conversational assistant'
+                      : 'Clear, natural, warm conversational assistant',
+                },
+              },
+            ],
+          },
+        ],
+        config: {
+          responseModalities: ['AUDIO'],
+          speechConfig: {
+            voiceConfig: {
+              prebuiltVoiceConfig: { voiceName: 'Kore' },
+            },
+          },
+        },
+      });
+
+      const base64Audio =
+        response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+
+      if (!base64Audio) {
+        res.json({ mode: 'browser' });
+        return;
+      }
+
+      res.json({
+        mode: 'wav',
+        mimeType: 'audio/wav',
+        audioBase64: base64Audio,
+      });
+    } catch {
+      res.json({ mode: 'browser' });
     }
   });
 

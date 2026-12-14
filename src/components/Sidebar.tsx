@@ -1,6 +1,5 @@
 import { useRef, useState } from 'react';
 import {
-  Cloud,
   Download,
   MessageSquarePlus,
   Search,
@@ -23,7 +22,6 @@ interface SidebarProps {
   onClearAll: () => void;
   onExport: () => void;
   onImportFile: (file: File) => void;
-  onOpenDeployGuide: () => void;
   copy: CopyBundle;
   lang: AppLang;
 }
@@ -39,7 +37,6 @@ export function Sidebar({
   onClearAll,
   onExport,
   onImportFile,
-  onOpenDeployGuide,
   copy,
   lang,
 }: SidebarProps) {
@@ -127,9 +124,9 @@ export function Sidebar({
   };
 
   const sidebarContent = (
-    <aside className="glass-3d-panel pointer-events-auto flex h-full w-[272px] flex-col border-e">
+    <aside className="glass-ultra pointer-events-auto flex h-full w-[272px] flex-col border-e">
       {/* Brand & Mobile Close */}
-      <div className="flex items-center justify-between px-4 py-3.5 border-b border-slate-900/8 dark:border-white/12">
+      <div className="flex items-center justify-between px-4 py-3.5 border-b border-white/45 dark:border-white/14">
         <span className="font-pixel text-sm font-bold tracking-tight text-slate-950 dark:text-white whitespace-nowrap shrink-0">
           {copy.brandName}
         </span>
@@ -144,7 +141,7 @@ export function Sidebar({
       </div>
 
       {/* Primary Action & Search */}
-      <div className="p-3 space-y-2.5">
+      <div className="p-3 space-y-2.5 border-b border-white/40 dark:border-white/12">
         <button
           type="button"
           onClick={() => {
@@ -154,17 +151,17 @@ export function Sidebar({
           className="glass-3d-primary flex w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium text-white cursor-pointer whitespace-nowrap shrink-0"
         >
           <MessageSquarePlus className="h-4 w-4 shrink-0" />
-          <span>{copy.newChat}</span>
+          <span className="font-pixel">{copy.newChat}</span>
         </button>
 
         <div className="relative">
-          <Search className="pointer-events-none absolute top-1/2 start-3 h-4 w-4 -translate-y-1/2 text-slate-500 dark:text-slate-300" />
+          <Search className="pointer-events-none absolute top-1/2 start-3 h-4 w-4 -translate-y-1/2 text-slate-600 dark:text-slate-300" />
           <input
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={copy.searchChats}
-            className="glass-3d-input w-full rounded-xl py-2 ps-9 pe-3 text-sm text-slate-950 dark:text-white placeholder:text-slate-500 dark:placeholder:text-slate-400 focus:border-blue-600 focus:outline-none"
+            className="glass-ultra-control w-full rounded-xl py-2 ps-9 pe-3 text-sm text-slate-950 dark:text-white placeholder:text-slate-600 dark:placeholder:text-slate-300 focus:border-blue-600 focus:outline-none"
           />
         </div>
       </div>
@@ -188,21 +185,7 @@ export function Sidebar({
       </div>
 
       {/* Footer Utilities */}
-      <div className="border-t border-slate-900/8 dark:border-white/12 p-3 space-y-2">
-        <button
-          type="button"
-          onClick={() => {
-            onOpenDeployGuide();
-            onClose();
-          }}
-          className="glass-3d-btn flex w-full items-center justify-between rounded-xl px-3 py-2 text-xs font-medium text-slate-900 dark:text-slate-100 cursor-pointer"
-        >
-          <span className="flex items-center gap-2 truncate">
-            <Cloud className="h-4 w-4 text-blue-600 dark:text-blue-400 shrink-0" />
-            <span className="truncate">{copy.deployGuide}</span>
-          </span>
-        </button>
-
+      <div className="border-t border-white/40 dark:border-white/12 p-3 space-y-2">
         <div className="grid grid-cols-2 gap-2">
           <button
             type="button"

@@ -1,15 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChatWorkspace } from './components/ChatWorkspace';
-import { DeployGuideModal } from './components/DeployGuideModal';
 import { ReactivePixelBackground } from './components/ReactivePixelBackground';
 import { SettingsModal } from './components/SettingsModal';
 import { Sidebar } from './components/Sidebar';
+import { VoiceChatModal } from './components/VoiceChatModal';
 import {
   DocumentParseError,
   parseUploadedFile,
 } from './lib/documents';
 import { COPY } from './lib/i18n';
 import type { WorkspaceMode } from './lib/models';
+import { speakText, stopSpeaking } from './lib/voice';
 import {
   applyDocumentAppearance,
   createConversation,
@@ -42,7 +43,7 @@ export default function App() {
   const [activeId, setActiveId] = useState<string>(() => conversations[0]?.id ?? '');
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [deployOpen, setDeployOpen] = useState(false);
+  const [voiceCallOpen, setVoiceCallOpen] = useState(false);
   const [attachedDocs, setAttachedDocs] = useState<AttachedDocument[]>([]);
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
   const [isStreaming, setIsStreaming] = useState(false);
@@ -217,7 +218,7 @@ export default function App() {
     model: string,
     docsForRequest: AttachedDocument[],
     assistantMessageId: string
-  ) => {
+  ): Promise<string | null> => {
     const controller = new AbortController();
     abortRef.current = controller;
     setIsStreaming(true);
@@ -320,34 +321,41 @@ export default function App() {
           flushToState();
         }
       }
+
+      return accumulated || null;
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') {
-        // User stopped stream manually
-      } else {
-        const message =
-          error instanceof Error ? error.message : 'Unexpected error.';
-        updateConversation(targetConversationId, (conv) => ({
-          ...conv,
-          updatedAt: Date.now(),
-          messages: conv.messages.map((m) =>
-            m.id === assistantMessageId
-              ? {
-                  ...m,
-                  content: m.content ? `${m.content}\n\n${message}` : message,
-                  error: !m.content,
-                }
-              : m
-          ),
-        }));
+        return null;
       }
+      const message =
+        error instanceof Error ? error.message : 'Unexpected error.';
+      updateConversation(targetConversationId, (conv) => ({
+        ...conv,
+        updatedAt: Date.now(),
+        messages: conv.messages.map((m) =>
+          m.id === assistantMessageId
+            ? {
+                ...m,
+                content: m.content ? `${m.content}\n\n${message}` : message,
+                error: !m.content,
+              }
+            : m
+        ),
+      }));
+      return null;
     } finally {
       setIsStreaming(false);
       abortRef.current = null;
     }
   };
 
-  const handleSendMessage = async (text: string) => {
-    if (!activeConversation || isStreaming) return;
+  const handleSendMessage = async (
+    text: string,
+    skipAutoSpeak = false
+  ): Promise<string | null> => {
+    if (!activeConversation || isStreaming) return null;
+
+    stopSpeaking();
 
     const docsSnapshot = [...attachedDocs];
     setAttachedDocs([]);
@@ -392,7 +400,7 @@ export default function App() {
         content: m.content,
       }));
 
-    await streamAssistantReply(
+    const replyText = await streamAssistantReply(
       activeConversation.id,
       historyForApi,
       activeConversation.mode,
@@ -400,6 +408,12 @@ export default function App() {
       docsSnapshot,
       assistantMsg.id
     );
+
+    if (replyText && settings.autoSpeak && !skipAutoSpeak && !voiceCallOpen) {
+      void speakText(replyText, settings.lang);
+    }
+
+    return replyText;
   };
 
   const handleRegenerateLast = async () => {
@@ -466,7 +480,6 @@ export default function App() {
           onClearAll={handleClearAllChats}
           onExport={handleExport}
           onImportFile={handleImportFile}
-          onOpenDeployGuide={() => setDeployOpen(true)}
           copy={copy}
           lang={settings.lang}
         />
@@ -476,6 +489,7 @@ export default function App() {
           lang={settings.lang}
           theme={settings.theme}
           fastMode={settings.fastMode}
+          autoSpeak={settings.autoSpeak}
           runtimeLabel={runtimeLabel}
           isStreaming={isStreaming}
           attachedDocs={attachedDocs}
@@ -500,6 +514,16 @@ export default function App() {
               fastMode: !prev.fastMode,
             }))
           }
+          onToggleAutoSpeak={() =>
+            setSettings((prev) => {
+              if (prev.autoSpeak) stopSpeaking();
+              return { ...prev, autoSpeak: !prev.autoSpeak };
+            })
+          }
+          onOpenVoiceCall={() => {
+            stopSpeaking();
+            setVoiceCallOpen(true);
+          }}
           onOpenSettings={() => setSettingsOpen(true)}
           onModeChange={(mode) =>
             updateConversation(activeConversation.id, (conv) => ({
@@ -518,9 +542,9 @@ export default function App() {
             setAttachedDocs((prev) => prev.filter((d) => d.id !== id))
           }
           onDismissAttachmentError={() => setAttachmentError(null)}
-          onSendMessage={handleSendMessage}
+          onSendMessage={(text) => void handleSendMessage(text)}
           onStopStreaming={() => abortRef.current?.abort()}
-          onRegenerateLast={handleRegenerateLast}
+          onRegenerateLast={() => void handleRegenerateLast()}
         />
       </div>
 
@@ -540,10 +564,20 @@ export default function App() {
         }}
       />
 
-      <DeployGuideModal
-        open={deployOpen}
+      <VoiceChatModal
+        open={voiceCallOpen}
+        lang={settings.lang}
+        isStreaming={isStreaming}
+        lastAssistantReply={
+          activeConversation.messages[activeConversation.messages.length - 1]?.role ===
+          'assistant'
+            ? activeConversation.messages[activeConversation.messages.length - 1]
+                .content
+            : ''
+        }
         copy={copy}
-        onClose={() => setDeployOpen(false)}
+        onSendVoiceMessage={(text) => handleSendMessage(text, true)}
+        onClose={() => setVoiceCallOpen(false)}
       />
 
       {toast && (

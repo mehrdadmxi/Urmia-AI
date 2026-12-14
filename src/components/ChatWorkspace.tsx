@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from 
 import {
   AlertCircle,
   ArrowUp,
+  AudioLines,
   Check,
   Code2,
   Copy,
@@ -9,15 +10,26 @@ import {
   Globe,
   Menu,
   MessageSquare,
+  Mic,
+  MicOff,
   Moon,
   Paperclip,
   RotateCcw,
   Settings,
   Square,
   Sun,
+  Volume2,
+  VolumeX,
   X,
   Zap,
 } from 'lucide-react';
+import {
+  hasNativeSpeechRecognition,
+  speakText,
+  startVoiceListening,
+  stopSpeaking,
+  type VoiceListenHandle,
+} from '../lib/voice';
 import type { CopyBundle } from '../lib/i18n';
 import {
   CLOUDFLARE_MODELS,
@@ -33,6 +45,7 @@ interface ChatWorkspaceProps {
   lang: AppLang;
   theme: AppTheme;
   fastMode: boolean;
+  autoSpeak: boolean;
   runtimeLabel: string;
   isStreaming: boolean;
   attachedDocs: AttachedDocument[];
@@ -42,6 +55,8 @@ interface ChatWorkspaceProps {
   onToggleLang: () => void;
   onToggleTheme: () => void;
   onToggleFastMode: () => void;
+  onToggleAutoSpeak: () => void;
+  onOpenVoiceCall: () => void;
   onOpenSettings: () => void;
   onModeChange: (mode: WorkspaceMode) => void;
   onModelChange: (modelId: string) => void;
@@ -58,6 +73,7 @@ export function ChatWorkspace({
   lang,
   theme,
   fastMode,
+  autoSpeak,
   runtimeLabel,
   isStreaming,
   attachedDocs,
@@ -67,6 +83,8 @@ export function ChatWorkspace({
   onToggleLang,
   onToggleTheme,
   onToggleFastMode,
+  onToggleAutoSpeak,
+  onOpenVoiceCall,
   onOpenSettings,
   onModeChange,
   onModelChange,
@@ -80,10 +98,15 @@ export function ChatWorkspace({
   const [input, setInput] = useState('');
   const [isDragging, setIsDragging] = useState(false);
   const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null);
+  const [isDictating, setIsDictating] = useState(false);
+  const [dictationInterim, setDictationInterim] = useState('');
+  const [voiceError, setVoiceError] = useState<string | null>(null);
+  const [speakingMessageId, setSpeakingMessageId] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
+  const dictationRef = useRef<VoiceListenHandle | null>(null);
 
   const lastMessageContent =
     conversation.messages[conversation.messages.length - 1]?.content ?? '';
@@ -103,16 +126,90 @@ export function ChatWorkspace({
   }, [input]);
 
   const handleSubmit = () => {
-    const trimmed = input.trim();
-    if (!trimmed && attachedDocs.length === 0) return;
+    if (isDictating) {
+      dictationRef.current?.stop();
+      dictationRef.current = null;
+      setIsDictating(false);
+      setDictationInterim('');
+    }
+    const combined = `${input} ${dictationInterim}`.trim();
+    if (!combined && attachedDocs.length === 0) return;
     if (isStreaming) return;
     onSendMessage(
-      trimmed ||
+      combined ||
         (lang === 'fa'
           ? 'لطفاً اسناد پیوست‌شده را تحلیل و خلاصه‌سازی کن.'
           : 'Please analyze and summarize the attached documents.')
     );
     setInput('');
+    setDictationInterim('');
+  };
+
+  useEffect(() => {
+    return () => {
+      dictationRef.current?.abort();
+      stopSpeaking();
+    };
+  }, []);
+
+  const handleToggleDictation = async () => {
+    setVoiceError(null);
+    if (isDictating) {
+      dictationRef.current?.stop();
+      dictationRef.current = null;
+      setIsDictating(false);
+      setDictationInterim('');
+      return;
+    }
+
+    stopSpeaking();
+    setSpeakingMessageId(null);
+    setIsDictating(true);
+    setDictationInterim('');
+
+    try {
+      const handle = await startVoiceListening({
+        lang,
+        continuous: hasNativeSpeechRecognition(),
+        onInterim: (interim) => {
+          setDictationInterim(interim);
+        },
+        onFinal: (finalText) => {
+          setDictationInterim('');
+          setInput((prev) => (prev ? `${prev} ${finalText}` : finalText));
+        },
+        onError: (code) => {
+          if (code === 'not-allowed' || code === 'service-not-allowed') {
+            setVoiceError(copy.voiceMicError);
+          }
+          setIsDictating(false);
+          setDictationInterim('');
+        },
+        onEnd: () => {
+          setIsDictating(false);
+          setDictationInterim('');
+          dictationRef.current = null;
+        },
+      });
+      dictationRef.current = handle;
+    } catch {
+      setVoiceError(copy.voiceMicError);
+      setIsDictating(false);
+      setDictationInterim('');
+    }
+  };
+
+  const handleToggleSpeakMessage = (id: string, text: string) => {
+    if (speakingMessageId === id) {
+      stopSpeaking();
+      setSpeakingMessageId(null);
+      return;
+    }
+    void speakText(text, lang, {
+      onStart: () => setSpeakingMessageId(id),
+      onEnd: () =>
+        setSpeakingMessageId((current) => (current === id ? null : current)),
+    });
   };
 
   const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -193,7 +290,7 @@ export function ChatWorkspace({
       )}
 
       {/* Top Workspace Bar */}
-      <header className="glass-3d-panel pointer-events-auto flex items-center justify-between gap-4 border-b px-4 py-3 sm:px-6">
+      <header className="glass-ultra pointer-events-auto flex items-center justify-between gap-4 border-b px-4 py-3 sm:px-6">
         <div className="flex min-w-0 items-center gap-3">
           <button
             type="button"
@@ -256,10 +353,10 @@ export function ChatWorkspace({
       {/* Workspace Mode & Cloudflare Model Toolbar */}
       <div
         data-pixel-block="true"
-        className="glass-3d-panel pointer-events-auto border-b px-4 py-2.5 sm:px-6"
+        className="glass-ultra pointer-events-auto border-b px-4 py-2.5 sm:px-6"
       >
         <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-3">
-          <div className="glass-3d-input flex items-center gap-1 rounded-xl p-1">
+          <div className="glass-ultra-control flex items-center gap-1 rounded-xl p-1">
             {modeTabs.map(({ id, label, Icon }) => {
               const active = conversation.mode === id;
               return (
@@ -270,7 +367,7 @@ export function ChatWorkspace({
                   className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                     active
                       ? 'glass-3d-primary text-white'
-                      : 'text-slate-700 dark:text-slate-200 hover:text-slate-950 dark:hover:text-white'
+                      : 'text-slate-800 dark:text-slate-100 hover:text-slate-950 dark:hover:text-white'
                   }`}
                 >
                   <Icon className="h-3.5 w-3.5 shrink-0" />
@@ -283,7 +380,7 @@ export function ChatWorkspace({
           <div className="flex items-center gap-2 min-w-0">
             <label
               htmlFor="cf-model-select"
-              className="text-xs font-medium text-slate-700 dark:text-slate-300 whitespace-nowrap"
+              className="text-xs font-semibold text-slate-800 dark:text-slate-200 whitespace-nowrap"
             >
               {copy.modelLabel}:
             </label>
@@ -291,8 +388,7 @@ export function ChatWorkspace({
               id="cf-model-select"
               value={conversation.model}
               onChange={(e) => onModelChange(e.target.value)}
-              title={copy.modelPreviewHint}
-              className="glass-3d-input h-9 max-w-[240px] rounded-xl px-2.5 text-xs font-medium text-slate-950 dark:text-slate-100 focus:border-blue-600 focus:outline-none"
+              className="glass-ultra-control h-9 max-w-[240px] rounded-xl px-2.5 text-xs font-semibold text-slate-950 dark:text-slate-100 focus:border-blue-600 focus:outline-none"
             >
               {CLOUDFLARE_MODELS.map((m) => (
                 <option key={m.id} value={m.id}>
@@ -321,9 +417,6 @@ export function ChatWorkspace({
                 </h2>
                 <p className="mx-auto max-w-xl text-sm sm:text-[15px] leading-relaxed text-slate-800 dark:text-slate-200">
                   {copy.emptySubtitle}
-                </p>
-                <p className="mx-auto max-w-lg text-xs text-slate-600 dark:text-slate-300">
-                  {copy.modelPreviewHint}
                 </p>
               </div>
 
@@ -359,6 +452,14 @@ export function ChatWorkspace({
                 const isUser = msg.role === 'user';
                 const isLastAssistant =
                   !isUser && idx === conversation.messages.length - 1;
+                const isLiveStreaming = isLastAssistant && isStreaming;
+                const aiVariantIdx =
+                  conversation.messages
+                    .slice(0, idx + 1)
+                    .filter((m) => m.role === 'assistant').length % 4;
+                const aiVariantClass = isLiveStreaming
+                  ? 'glass-3d-ai glass-3d-ai-live'
+                  : `glass-3d-ai glass-3d-ai-${aiVariantIdx}`;
 
                 return (
                   <article
@@ -366,11 +467,23 @@ export function ChatWorkspace({
                     className={`rounded-2xl px-4 py-4 sm:px-5 ${
                       msg.error
                         ? 'border border-red-300 dark:border-red-800/70 bg-red-50/90 dark:bg-red-950/60 backdrop-blur-xl shadow-lg'
-                        : 'glass-3d-card'
+                        : isUser
+                          ? 'glass-3d-card'
+                          : aiVariantClass
                     }`}
                   >
                     <div className="mb-2.5 flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 tabular-nums">
+                      <div className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-200 tabular-nums">
+                        {!isUser && !msg.error && (
+                          <span
+                            aria-hidden="true"
+                            className={`h-2.5 w-2.5 rounded-[3px] shrink-0 ${
+                              isLiveStreaming
+                                ? 'bg-blue-600 dark:bg-cyan-400 animate-pulse shadow-[0_0_10px_rgba(37,99,235,0.85)]'
+                                : 'bg-blue-600/85 dark:bg-blue-400/90 shadow-[0_1px_4px_rgba(37,99,235,0.45)]'
+                            }`}
+                          />
+                        )}
                         <span className="font-semibold text-slate-950 dark:text-white">
                           {isUser ? copy.you : copy.assistant}
                         </span>
@@ -380,6 +493,32 @@ export function ChatWorkspace({
 
                       {msg.content && (
                         <div className="flex items-center gap-1">
+                          {!isUser && !msg.error && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleToggleSpeakMessage(msg.id, msg.content)
+                              }
+                              className={`inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium transition-colors cursor-pointer ${
+                                speakingMessageId === msg.id
+                                  ? 'bg-blue-600/15 text-blue-700 dark:bg-blue-400/20 dark:text-blue-300'
+                                  : 'text-slate-700 hover:bg-slate-900/5 hover:text-slate-950 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white'
+                              }`}
+                            >
+                              {speakingMessageId === msg.id ? (
+                                <>
+                                  <VolumeX className="h-3.5 w-3.5" />
+                                  <span>{copy.voiceStopListen}</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Volume2 className="h-3.5 w-3.5" />
+                                  <span>{copy.voiceListen}</span>
+                                </>
+                              )}
+                            </button>
+                          )}
+
                           <button
                             type="button"
                             onClick={() => handleCopyMessage(msg.id, msg.content)}
@@ -472,7 +611,7 @@ export function ChatWorkspace({
           data-pixel-block="true"
           className="glass-3d-composer pointer-events-auto mx-auto max-w-3xl rounded-3xl p-3 sm:p-4 space-y-2.5"
         >
-          {/* Prominent Composer Header + Speed Toggle */}
+          {/* Prominent Composer Header + Auto-Speak & Speed Toggle */}
           <div className="flex flex-wrap items-center justify-between gap-2 px-1">
             <button
               type="button"
@@ -488,27 +627,51 @@ export function ChatWorkspace({
               </span>
             </button>
 
-            <button
-              type="button"
-              onClick={onToggleFastMode}
-              aria-pressed={fastMode}
-              className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1 text-[11px] font-semibold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
-                fastMode
-                  ? 'glass-3d-primary text-white'
-                  : 'glass-3d-btn text-slate-800 dark:text-slate-100'
-              }`}
-            >
-              <Zap className="h-3.5 w-3.5 shrink-0" />
-              <span>{fastMode ? copy.speedFast : copy.speedDeep}</span>
-            </button>
-          </div>
-
-          {attachmentError && (
-            <div className="flex items-center justify-between gap-2 rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50/95 dark:bg-amber-950/70 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
-              <span>{attachmentError}</span>
+            <div className="flex items-center gap-1.5">
               <button
                 type="button"
-                onClick={onDismissAttachmentError}
+                onClick={onToggleAutoSpeak}
+                aria-pressed={autoSpeak}
+                title={copy.voiceAutoRead}
+                className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1 text-[11px] font-semibold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                  autoSpeak
+                    ? 'glass-3d-primary text-white'
+                    : 'glass-3d-btn text-slate-800 dark:text-slate-100'
+                }`}
+              >
+                {autoSpeak ? (
+                  <Volume2 className="h-3.5 w-3.5 shrink-0" />
+                ) : (
+                  <VolumeX className="h-3.5 w-3.5 shrink-0" />
+                )}
+                <span className="hidden sm:inline">{copy.voiceAutoRead}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={onToggleFastMode}
+                aria-pressed={fastMode}
+                className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1 text-[11px] font-semibold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                  fastMode
+                    ? 'glass-3d-primary text-white'
+                    : 'glass-3d-btn text-slate-800 dark:text-slate-100'
+                }`}
+              >
+                <Zap className="h-3.5 w-3.5 shrink-0" />
+                <span>{fastMode ? copy.speedFast : copy.speedDeep}</span>
+              </button>
+            </div>
+          </div>
+
+          {(attachmentError || voiceError) && (
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50/95 dark:bg-amber-950/70 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
+              <span>{voiceError ?? attachmentError}</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setVoiceError(null);
+                  onDismissAttachmentError();
+                }}
                 className="rounded p-1 hover:bg-amber-200/50 dark:hover:bg-amber-900/50 cursor-pointer"
                 aria-label={copy.close}
               >
@@ -549,15 +712,18 @@ export function ChatWorkspace({
             <textarea
               ref={textareaRef}
               rows={2}
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
+              value={dictationInterim ? `${input} ${dictationInterim}`.trimStart() : input}
+              onChange={(e) => {
+                setDictationInterim('');
+                setInput(e.target.value);
+              }}
               onKeyDown={handleKeyDown}
               placeholder={copy.modes[conversation.mode].placeholder}
               className="max-h-[190px] min-h-[56px] w-full resize-none bg-transparent px-1.5 py-1 text-[15px] sm:text-base font-medium leading-6 text-slate-950 dark:text-white placeholder:text-slate-600 dark:placeholder:text-slate-300/80 focus:outline-none"
             />
 
             <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-900/10 dark:border-white/10">
-              <div className="flex items-center gap-2 min-w-0">
+              <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
                 <input
                   ref={fileInputRef}
                   type="file"
@@ -577,15 +743,48 @@ export function ChatWorkspace({
                   onClick={() => fileInputRef.current?.click()}
                   title={copy.attachFiles}
                   aria-label={copy.attachFiles}
-                  className="glass-3d-btn inline-flex h-10 items-center gap-1.5 rounded-xl px-3 text-xs font-semibold text-slate-800 dark:text-slate-100 cursor-pointer whitespace-nowrap shrink-0"
+                  className="glass-3d-btn inline-flex h-10 items-center gap-1.5 rounded-xl px-2.5 sm:px-3 text-xs font-semibold text-slate-800 dark:text-slate-100 cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <Paperclip className="h-4 w-4 text-blue-600 dark:text-blue-400" />
                   <span className="hidden sm:inline">{copy.attachShort}</span>
                 </button>
 
-                <span className="hidden md:inline truncate text-[11px] font-medium text-slate-600 dark:text-slate-300">
-                  {copy.inputHint}
-                </span>
+                <button
+                  type="button"
+                  onClick={() => void handleToggleDictation()}
+                  title={isDictating ? copy.voiceInputStop : copy.voiceInputStart}
+                  aria-label={isDictating ? copy.voiceInputStop : copy.voiceInputStart}
+                  aria-pressed={isDictating}
+                  className={`inline-flex h-10 w-10 items-center justify-center rounded-xl transition-all cursor-pointer shrink-0 ${
+                    isDictating
+                      ? 'bg-red-600 hover:bg-red-700 text-white shadow-[0_0_16px_rgba(220,38,38,0.55)] animate-pulse'
+                      : 'glass-3d-btn text-slate-800 dark:text-slate-100'
+                  }`}
+                >
+                  {isDictating ? (
+                    <MicOff className="h-4 w-4" />
+                  ) : (
+                    <Mic className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (isDictating) {
+                      dictationRef.current?.abort();
+                      setIsDictating(false);
+                      setDictationInterim('');
+                    }
+                    onOpenVoiceCall();
+                  }}
+                  title={copy.voiceCallTitle}
+                  aria-label={copy.voiceCallTitle}
+                  className="glass-3d-btn inline-flex h-10 items-center gap-1.5 rounded-xl px-2.5 sm:px-3 text-xs font-semibold text-slate-900 dark:text-slate-100 cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <AudioLines className="h-4 w-4 text-blue-600 dark:text-cyan-400" />
+                  <span className="font-pixel">{copy.voiceCallButton}</span>
+                </button>
               </div>
 
               {isStreaming ? (
@@ -602,9 +801,9 @@ export function ChatWorkspace({
                 <button
                   type="button"
                   onClick={handleSubmit}
-                  disabled={!input.trim() && attachedDocs.length === 0}
+                  disabled={!input.trim() && !dictationInterim.trim() && attachedDocs.length === 0}
                   aria-label={copy.send}
-                  className="glass-3d-primary inline-flex h-10 items-center gap-2 rounded-xl disabled:opacity-45 disabled:shadow-none px-5 text-xs sm:text-sm font-semibold text-white cursor-pointer disabled:cursor-not-allowed whitespace-nowrap shrink-0"
+                  className="glass-3d-primary inline-flex h-10 items-center gap-2 rounded-xl disabled:opacity-45 disabled:shadow-none px-4 sm:px-5 text-xs sm:text-sm font-semibold text-white cursor-pointer disabled:cursor-not-allowed whitespace-nowrap shrink-0"
                 >
                   <ArrowUp className="h-4 w-4" />
                   <span className="font-pixel">{copy.send}</span>
