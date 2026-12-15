@@ -273,10 +273,12 @@ export function Sidebar({
 
       {/* Mobile slide-over */}
       {open && (
-        <div className="fixed inset-0 z-40 flex lg:hidden">
-          <div
-            className="fixed inset-0 bg-slate-950/50 backdrop-blur-[1px]"
+        <div className="pointer-events-auto fixed inset-0 z-40 flex lg:hidden">
+          <button
+            type="button"
+            aria-label={copy.close}
             onClick={onClose}
+            className="pointer-events-auto fixed inset-0 bg-slate-950/50 backdrop-blur-[1px] cursor-pointer"
           />
           <div className="relative z-10 h-full">{sidebarContent}</div>
         </div>

@@ -4,6 +4,7 @@ import {
   ArrowUp,
   AudioLines,
   Check,
+  ChevronDown,
   Code2,
   Copy,
   FileText,
@@ -17,6 +18,7 @@ import {
   Paperclip,
   RotateCcw,
   Settings,
+  SlidersHorizontal,
   Square,
   Sun,
   Volume2,
@@ -109,12 +111,14 @@ export function ChatWorkspace({
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const [speakingMessageId, setSpeakingMessageId] = useState<string | null>(null);
   const [lightboxImage, setLightboxImage] = useState<{ src: string; alt: string } | null>(null);
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const dictationRef = useRef<VoiceListenHandle | null>(null);
+  const mobileDrawerRef = useRef<HTMLDivElement>(null);
 
   const lastMessageContent =
     conversation.messages[conversation.messages.length - 1]?.content ?? '';
@@ -157,6 +161,22 @@ export function ChatWorkspace({
     setInput('');
     setDictationInterim('');
   };
+
+  useEffect(() => {
+    if (!mobileDrawerOpen) return;
+    const handleOutsidePointerDown = (event: PointerEvent) => {
+      if (
+        mobileDrawerRef.current &&
+        !mobileDrawerRef.current.contains(event.target as Node)
+      ) {
+        setMobileDrawerOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', handleOutsidePointerDown, true);
+    return () => {
+      document.removeEventListener('pointerdown', handleOutsidePointerDown, true);
+    };
+  }, [mobileDrawerOpen]);
 
   useEffect(() => {
     return () => {
@@ -294,6 +314,13 @@ export function ChatWorkspace({
     { id: 'document', label: copy.modes.document.label, Icon: FileText },
   ];
 
+  const activeModeTab =
+    modeTabs.find((t) => t.id === conversation.mode) ?? modeTabs[0];
+  const ActiveModeIcon = activeModeTab.Icon;
+  const activeModelMeta =
+    CLOUDFLARE_MODELS.find((m) => m.id === conversation.model) ??
+    CLOUDFLARE_MODELS[0];
+
   return (
     <div
       className="relative flex h-full min-w-0 flex-1 flex-col bg-transparent"
@@ -384,13 +411,92 @@ export function ChatWorkspace({
         </div>
       </header>
 
-      {/* Workspace Mode & Cloudflare Model Toolbar */}
+      {/* Workspace Mode & Cloudflare Model Toolbar (Collapsible sleek drawer on mobile) */}
       <div
         data-pixel-block="true"
-        className="glass-ultra pointer-events-auto border-b px-4 py-2.5 sm:px-6"
+        className="glass-ultra pointer-events-auto border-b px-3 py-1.5 sm:px-6 sm:py-2"
       >
-        <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-3">
-          <div className="glass-ultra-control flex items-center gap-1 rounded-xl p-1">
+        {/* Mobile Compact Collapsible Drawer Bar */}
+        <div ref={mobileDrawerRef} className="sm:hidden">
+          <button
+            type="button"
+            onClick={() => setMobileDrawerOpen((v) => !v)}
+            aria-expanded={mobileDrawerOpen}
+            className="glass-ultra-control flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-xs cursor-pointer"
+          >
+            <span className="flex min-w-0 items-center gap-2">
+              <span className="inline-flex h-5 w-5 items-center justify-center rounded-md glass-3d-primary text-white shrink-0">
+                <ActiveModeIcon className="h-3 w-3" />
+              </span>
+              <span className="truncate font-semibold text-slate-900 dark:text-slate-100">
+                {activeModelMeta.label}
+              </span>
+            </span>
+            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-600 dark:text-slate-300 shrink-0">
+              <SlidersHorizontal className="h-3.5 w-3.5" />
+              <ChevronDown
+                className={`h-3.5 w-3.5 transition-transform duration-200 ${
+                  mobileDrawerOpen ? 'rotate-180' : ''
+                }`}
+              />
+            </span>
+          </button>
+
+          <div
+            className={`grid transition-all duration-200 ease-out ${
+              mobileDrawerOpen
+                ? 'grid-rows-[1fr] opacity-100 pt-2'
+                : 'grid-rows-[0fr] opacity-0'
+            }`}
+          >
+            <div className="overflow-hidden space-y-2">
+              <div className="glass-ultra-control grid grid-cols-3 gap-1 rounded-xl p-1">
+                {modeTabs.map(({ id, label, Icon }) => {
+                  const active = conversation.mode === id;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => {
+                        onModeChange(id);
+                        setMobileDrawerOpen(false);
+                      }}
+                      title={label}
+                      aria-label={label}
+                      className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-[11px] font-medium transition-all cursor-pointer whitespace-nowrap ${
+                        active
+                          ? 'glass-3d-primary text-white'
+                          : 'text-slate-800 dark:text-slate-100'
+                      }`}
+                    >
+                      <Icon className="h-3.5 w-3.5 shrink-0" />
+                    </button>
+                  );
+                })}
+              </div>
+
+              <select
+                aria-label={copy.modelLabel}
+                value={conversation.model}
+                onChange={(e) => {
+                  onModelChange(e.target.value);
+                  setMobileDrawerOpen(false);
+                }}
+                className="glass-ultra-control h-9 w-full rounded-xl px-2.5 text-xs font-semibold text-slate-950 dark:text-slate-100 focus:border-blue-600 focus:outline-none"
+              >
+                {CLOUDFLARE_MODELS.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.label} ({m.contextLabel})
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+        </div>
+
+        {/* Tablet & Desktop Compact Single-Line Toolbar */}
+        <div className="hidden sm:flex mx-auto max-w-4xl items-center justify-between gap-3">
+          <div className="glass-ultra-control flex items-center gap-1 rounded-xl p-1 shrink-0">
             {modeTabs.map(({ id, label, Icon }) => {
               const active = conversation.mode === id;
               return (
@@ -400,14 +506,14 @@ export function ChatWorkspace({
                   onClick={() => onModeChange(id)}
                   title={label}
                   aria-label={label}
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 sm:px-3 py-1.5 text-xs font-medium transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                     active
                       ? 'glass-3d-primary text-white'
                       : 'text-slate-800 dark:text-slate-100 hover:text-slate-950 dark:hover:text-white'
                   }`}
                 >
                   <Icon className="h-3.5 w-3.5 shrink-0" />
-                  <span className="hidden sm:inline">{label}</span>
+                  <span>{label}</span>
                 </button>
               );
             })}
@@ -416,7 +522,7 @@ export function ChatWorkspace({
           <div className="flex items-center gap-2 min-w-0">
             <label
               htmlFor="cf-model-select"
-              className="text-xs font-semibold text-slate-800 dark:text-slate-200 whitespace-nowrap"
+              className="hidden md:inline text-xs font-semibold text-slate-800 dark:text-slate-200 whitespace-nowrap"
             >
               {copy.modelLabel}:
             </label>
@@ -424,7 +530,7 @@ export function ChatWorkspace({
               id="cf-model-select"
               value={conversation.model}
               onChange={(e) => onModelChange(e.target.value)}
-              className="glass-ultra-control h-9 max-w-[260px] rounded-xl px-2.5 text-xs font-semibold text-slate-950 dark:text-slate-100 focus:border-blue-600 focus:outline-none"
+              className="glass-ultra-control h-9 max-w-[220px] md:max-w-[260px] rounded-xl px-2.5 text-xs font-semibold text-slate-950 dark:text-slate-100 focus:border-blue-600 focus:outline-none"
             >
               {CLOUDFLARE_MODELS.map((m) => (
                 <option key={m.id} value={m.id}>
@@ -518,7 +624,7 @@ export function ChatWorkspace({
                     }`}
                   >
                     <div className="mb-2.5 flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-200 tabular-nums">
+                      <div className="flex min-w-0 items-center gap-1.5 sm:gap-2 text-xs text-slate-700 dark:text-slate-200 tabular-nums whitespace-nowrap">
                         {!isUser && !msg.error && (
                           <span
                             aria-hidden="true"
@@ -529,22 +635,32 @@ export function ChatWorkspace({
                             }`}
                           />
                         )}
-                        <span className="font-semibold text-slate-950 dark:text-white">
+                        <span className="truncate font-semibold text-slate-950 dark:text-white">
                           {isUser ? copy.you : copy.assistant}
                         </span>
                         <span aria-hidden="true">·</span>
-                        <span>{formatTimestamp(msg.createdAt)}</span>
+                        <span className="shrink-0">{formatTimestamp(msg.createdAt)}</span>
                       </div>
 
                       {msg.content && (
-                        <div className="flex items-center gap-1">
+                        <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
                           {!isUser && !msg.error && (
                             <button
                               type="button"
                               onClick={() =>
                                 handleToggleSpeakMessage(msg.id, msg.content)
                               }
-                              className={`inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium transition-colors cursor-pointer ${
+                              title={
+                                speakingMessageId === msg.id
+                                  ? copy.voiceStopListen
+                                  : copy.voiceListen
+                              }
+                              aria-label={
+                                speakingMessageId === msg.id
+                                  ? copy.voiceStopListen
+                                  : copy.voiceListen
+                              }
+                              className={`inline-flex items-center gap-1 rounded px-1.5 sm:px-2 py-1 text-xs font-medium transition-colors cursor-pointer ${
                                 speakingMessageId === msg.id
                                   ? 'bg-blue-600/15 text-blue-700 dark:bg-blue-400/20 dark:text-blue-300'
                                   : 'text-slate-700 hover:bg-slate-900/5 hover:text-slate-950 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white'
@@ -553,12 +669,12 @@ export function ChatWorkspace({
                               {speakingMessageId === msg.id ? (
                                 <>
                                   <VolumeX className="h-3.5 w-3.5" />
-                                  <span>{copy.voiceStopListen}</span>
+                                  <span className="hidden sm:inline">{copy.voiceStopListen}</span>
                                 </>
                               ) : (
                                 <>
                                   <Volume2 className="h-3.5 w-3.5" />
-                                  <span>{copy.voiceListen}</span>
+                                  <span className="hidden sm:inline">{copy.voiceListen}</span>
                                 </>
                               )}
                             </button>
@@ -567,17 +683,19 @@ export function ChatWorkspace({
                           <button
                             type="button"
                             onClick={() => handleCopyMessage(msg.id, msg.content)}
-                            className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-900/5 hover:text-slate-950 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white transition-colors cursor-pointer"
+                            title={copiedMessageId === msg.id ? copy.copied : copy.copy}
+                            aria-label={copiedMessageId === msg.id ? copy.copied : copy.copy}
+                            className="inline-flex items-center gap-1 rounded px-1.5 sm:px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-900/5 hover:text-slate-950 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white transition-colors cursor-pointer"
                           >
                             {copiedMessageId === msg.id ? (
                               <>
                                 <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-                                <span>{copy.copied}</span>
+                                <span className="hidden sm:inline">{copy.copied}</span>
                               </>
                             ) : (
                               <>
                                 <Copy className="h-3.5 w-3.5" />
-                                <span>{copy.copy}</span>
+                                <span className="hidden sm:inline">{copy.copy}</span>
                               </>
                             )}
                           </button>
@@ -586,10 +704,14 @@ export function ChatWorkspace({
                             <button
                               type="button"
                               onClick={onRegenerateLast}
-                              className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-900/5 hover:text-slate-950 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white transition-colors cursor-pointer"
+                              title={msg.error ? copy.retry : copy.regenerate}
+                              aria-label={msg.error ? copy.retry : copy.regenerate}
+                              className="inline-flex items-center gap-1 rounded px-1.5 sm:px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-900/5 hover:text-slate-950 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white transition-colors cursor-pointer"
                             >
                               <RotateCcw className="h-3.5 w-3.5" />
-                              <span>{msg.error ? copy.retry : copy.regenerate}</span>
+                              <span className="hidden sm:inline">
+                                {msg.error ? copy.retry : copy.regenerate}
+                              </span>
                             </button>
                           )}
                         </div>
