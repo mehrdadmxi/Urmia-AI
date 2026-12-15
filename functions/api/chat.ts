@@ -1,9 +1,8 @@
 import {
   buildSystemInstruction,
-  CLOUDFLARE_MODELS,
-  DEFAULT_MODEL_ID,
   DEFAULT_VISION_MODEL_ID,
   isVisionModel,
+  resolveActiveModelId,
   type AppLang,
   type WorkspaceMode,
 } from '../../src/lib/models';
@@ -133,9 +132,7 @@ export const onRequestPost = async (context: PagesContext): Promise<Response> =>
   const lang: AppLang = body.lang === 'en' ? 'en' : 'fa';
   const fastMode = body.fastMode !== false;
 
-  const allowedModelIds = new Set(CLOUDFLARE_MODELS.map((m) => m.id));
-  const selectedModel =
-    body.model && allowedModelIds.has(body.model) ? body.model : DEFAULT_MODEL_ID;
+  const selectedModel = resolveActiveModelId(body.model);
 
   const systemInstruction = buildSystemInstruction({
     mode,

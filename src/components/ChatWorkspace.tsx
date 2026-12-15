@@ -129,8 +129,10 @@ export function ChatWorkspace({
   useEffect(() => {
     const el = textareaRef.current;
     if (!el) return;
+    const minHeight = window.innerWidth < 640 ? 38 : 48;
+    const maxHeight = window.innerWidth < 640 ? 140 : 185;
     el.style.height = 'auto';
-    el.style.height = `${Math.min(Math.max(el.scrollHeight, 56), 190)}px`;
+    el.style.height = `${Math.min(Math.max(el.scrollHeight, minHeight), maxHeight)}px`;
   }, [input]);
 
   const handleSubmit = () => {
@@ -669,66 +671,14 @@ export function ChatWorkspace({
         </div>
       </div>
 
-      {/* Prominent Floating 3D Glossy Composer Dock */}
-      <div className="pointer-events-none px-3 pb-3 pt-1 sm:px-6 sm:pb-5">
+      {/* Compact Responsive Floating 3D Glossy Composer Dock */}
+      <div className="pointer-events-none px-2.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-1 sm:px-6 sm:pb-4">
         <div
           data-pixel-block="true"
-          className="glass-3d-composer pointer-events-auto mx-auto max-w-3xl rounded-3xl p-3 sm:p-4 space-y-2.5"
+          className="glass-3d-composer pointer-events-auto mx-auto max-w-3xl rounded-2xl sm:rounded-3xl p-2 sm:p-3 space-y-1.5 sm:space-y-2"
         >
-          {/* Prominent Composer Header + Auto-Speak & Speed Toggle */}
-          <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-            <button
-              type="button"
-              onClick={() => textareaRef.current?.focus()}
-              className="inline-flex items-center gap-2 text-start cursor-pointer"
-            >
-              <span
-                aria-hidden="true"
-                className="h-2.5 w-2.5 rounded-[3px] bg-blue-600 dark:bg-blue-400 shadow-[0_0_10px_rgba(37,99,235,0.65)] shrink-0"
-              />
-              <span className="font-pixel text-xs sm:text-[13px] font-bold tracking-tight text-slate-950 dark:text-white">
-                {copy.composerTitle}
-              </span>
-            </button>
-
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={onToggleAutoSpeak}
-                aria-pressed={autoSpeak}
-                title={copy.voiceAutoRead}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1 text-[11px] font-semibold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
-                  autoSpeak
-                    ? 'glass-3d-primary text-white'
-                    : 'glass-3d-btn text-slate-800 dark:text-slate-100'
-                }`}
-              >
-                {autoSpeak ? (
-                  <Volume2 className="h-3.5 w-3.5 shrink-0" />
-                ) : (
-                  <VolumeX className="h-3.5 w-3.5 shrink-0" />
-                )}
-                <span className="hidden sm:inline">{copy.voiceAutoRead}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={onToggleFastMode}
-                aria-pressed={fastMode}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1 text-[11px] font-semibold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
-                  fastMode
-                    ? 'glass-3d-primary text-white'
-                    : 'glass-3d-btn text-slate-800 dark:text-slate-100'
-                }`}
-              >
-                <Zap className="h-3.5 w-3.5 shrink-0" />
-                <span>{fastMode ? copy.speedFast : copy.speedDeep}</span>
-              </button>
-            </div>
-          </div>
-
           {(attachmentError || voiceError) && (
-            <div className="flex items-center justify-between gap-2 rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50/95 dark:bg-amber-950/70 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50/95 dark:bg-amber-950/70 px-3 py-1.5 text-xs text-amber-900 dark:text-amber-200">
               <span>{voiceError ?? attachmentError}</span>
               <button
                 type="button"
@@ -745,18 +695,18 @@ export function ChatWorkspace({
           )}
 
           {(attachedImages.length > 0 || attachedDocs.length > 0) && (
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
               {attachedImages.map((img) => (
                 <div
                   key={img.id}
-                  className="glass-3d-btn relative inline-flex items-center gap-2 rounded-xl p-1.5 pe-2 text-xs text-slate-900 dark:text-slate-100"
+                  className="glass-3d-btn relative inline-flex items-center gap-1.5 sm:gap-2 rounded-xl p-1 sm:p-1.5 pe-2 text-xs text-slate-900 dark:text-slate-100"
                 >
                   <img
                     src={img.dataUrl}
                     alt={img.name}
-                    className="h-10 w-10 rounded-lg object-cover border border-slate-900/10 dark:border-white/15 shrink-0"
+                    className="h-8 w-8 sm:h-10 sm:w-10 rounded-lg object-cover border border-slate-900/10 dark:border-white/15 shrink-0"
                   />
-                  <span className="max-w-[110px] truncate font-medium">
+                  <span className="max-w-[90px] sm:max-w-[120px] truncate font-medium">
                     {img.name}
                   </span>
                   <button
@@ -773,13 +723,13 @@ export function ChatWorkspace({
               {attachedDocs.map((doc) => (
                 <div
                   key={doc.id}
-                  className="glass-3d-btn inline-flex items-center gap-2 rounded-xl px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100 tabular-nums"
+                  className="glass-3d-btn inline-flex items-center gap-1.5 rounded-xl px-2 py-1 sm:px-2.5 sm:py-1.5 text-xs text-slate-900 dark:text-slate-100 tabular-nums"
                 >
                   <FileText className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
-                  <span className="max-w-[160px] truncate font-medium">
+                  <span className="max-w-[120px] sm:max-w-[160px] truncate font-medium">
                     {doc.name}
                   </span>
-                  <span className="text-slate-600 dark:text-slate-300">
+                  <span className="hidden sm:inline text-slate-600 dark:text-slate-300">
                     {formatNumber(doc.content.length)} {copy.charsCount}
                   </span>
                   <button
@@ -796,10 +746,10 @@ export function ChatWorkspace({
           )}
 
           {/* High-contrast recessed input well */}
-          <div className="glass-3d-composer-well flex flex-col gap-2 rounded-2xl p-2.5">
+          <div className="glass-3d-composer-well flex flex-col gap-1.5 sm:gap-2 rounded-xl sm:rounded-2xl p-1.5 sm:p-2.5">
             <textarea
               ref={textareaRef}
-              rows={2}
+              rows={1}
               value={dictationInterim ? `${input} ${dictationInterim}`.trimStart() : input}
               onChange={(e) => {
                 setDictationInterim('');
@@ -808,11 +758,11 @@ export function ChatWorkspace({
               onKeyDown={handleKeyDown}
               onPaste={handlePaste}
               placeholder={copy.modes[conversation.mode].placeholder}
-              className="max-h-[190px] min-h-[56px] w-full resize-none bg-transparent px-1.5 py-1 text-[15px] sm:text-base font-medium leading-6 text-slate-950 dark:text-white placeholder:text-slate-600 dark:placeholder:text-slate-300/80 focus:outline-none"
+              className="max-h-[140px] sm:max-h-[185px] min-h-[38px] sm:min-h-[48px] w-full resize-none bg-transparent px-1.5 py-1 text-sm sm:text-[15px] font-medium leading-6 text-slate-950 dark:text-white placeholder:text-slate-600 dark:placeholder:text-slate-300/80 focus:outline-none"
             />
 
-            <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-900/10 dark:border-white/10">
-              <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+            <div className="flex items-center justify-between gap-1.5 pt-1.5 border-t border-slate-900/10 dark:border-white/10">
+              <div className="flex items-center gap-1 sm:gap-1.5 min-w-0">
                 <input
                   ref={fileInputRef}
                   type="file"
@@ -846,10 +796,10 @@ export function ChatWorkspace({
                   onClick={() => imageInputRef.current?.click()}
                   title={copy.attachImage}
                   aria-label={copy.attachImage}
-                  className="glass-3d-btn inline-flex h-10 items-center gap-1.5 rounded-xl px-2.5 sm:px-3 text-xs font-semibold text-slate-800 dark:text-slate-100 cursor-pointer whitespace-nowrap shrink-0"
+                  className="glass-3d-btn inline-flex h-8 w-8 sm:h-9 sm:w-auto sm:px-2.5 items-center justify-center gap-1.5 rounded-lg sm:rounded-xl text-xs font-semibold text-slate-800 dark:text-slate-100 cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <ImagePlus className="h-4 w-4 text-lime-600 dark:text-lime-400" />
-                  <span className="hidden sm:inline">{copy.attachImage}</span>
+                  <span className="hidden md:inline">{copy.attachImage}</span>
                 </button>
 
                 <button
@@ -857,10 +807,10 @@ export function ChatWorkspace({
                   onClick={() => fileInputRef.current?.click()}
                   title={copy.attachFiles}
                   aria-label={copy.attachFiles}
-                  className="glass-3d-btn inline-flex h-10 items-center gap-1.5 rounded-xl px-2.5 sm:px-3 text-xs font-semibold text-slate-800 dark:text-slate-100 cursor-pointer whitespace-nowrap shrink-0"
+                  className="glass-3d-btn inline-flex h-8 w-8 sm:h-9 sm:w-auto sm:px-2.5 items-center justify-center gap-1.5 rounded-lg sm:rounded-xl text-xs font-semibold text-slate-800 dark:text-slate-100 cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <Paperclip className="h-4 w-4 text-blue-600 dark:text-blue-400" />
-                  <span className="hidden md:inline">{copy.attachShort}</span>
+                  <span className="hidden lg:inline">{copy.attachShort}</span>
                 </button>
 
                 <button
@@ -869,7 +819,7 @@ export function ChatWorkspace({
                   title={isDictating ? copy.voiceInputStop : copy.voiceInputStart}
                   aria-label={isDictating ? copy.voiceInputStop : copy.voiceInputStart}
                   aria-pressed={isDictating}
-                  className={`inline-flex h-10 w-10 items-center justify-center rounded-xl transition-all cursor-pointer shrink-0 ${
+                  className={`inline-flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-lg sm:rounded-xl transition-all cursor-pointer shrink-0 ${
                     isDictating
                       ? 'bg-red-600 hover:bg-red-700 text-white shadow-[0_0_16px_rgba(220,38,38,0.55)] animate-pulse'
                       : 'glass-3d-btn text-slate-800 dark:text-slate-100'
@@ -894,10 +844,48 @@ export function ChatWorkspace({
                   }}
                   title={copy.voiceCallTitle}
                   aria-label={copy.voiceCallTitle}
-                  className="glass-3d-btn inline-flex h-10 items-center gap-1.5 rounded-xl px-2.5 sm:px-3 text-xs font-semibold text-slate-900 dark:text-slate-100 cursor-pointer whitespace-nowrap shrink-0"
+                  className="glass-3d-btn inline-flex h-8 w-8 sm:h-9 sm:w-auto sm:px-2.5 items-center justify-center gap-1.5 rounded-lg sm:rounded-xl text-xs font-semibold text-slate-900 dark:text-slate-100 cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <AudioLines className="h-4 w-4 text-blue-600 dark:text-cyan-400" />
-                  <span className="font-pixel hidden sm:inline">{copy.voiceCallButton}</span>
+                  <span className="font-pixel hidden md:inline">{copy.voiceCallButton}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={onToggleAutoSpeak}
+                  aria-pressed={autoSpeak}
+                  title={copy.voiceAutoRead}
+                  aria-label={copy.voiceAutoRead}
+                  className={`inline-flex h-8 w-8 sm:h-9 sm:w-auto sm:px-2.5 items-center justify-center gap-1 rounded-lg sm:rounded-xl text-[11px] font-semibold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                    autoSpeak
+                      ? 'glass-3d-primary text-white'
+                      : 'glass-3d-btn text-slate-800 dark:text-slate-100'
+                  }`}
+                >
+                  {autoSpeak ? (
+                    <Volume2 className="h-3.5 w-3.5 shrink-0" />
+                  ) : (
+                    <VolumeX className="h-3.5 w-3.5 shrink-0" />
+                  )}
+                  <span className="hidden lg:inline">{copy.voiceAutoRead}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={onToggleFastMode}
+                  aria-pressed={fastMode}
+                  title={fastMode ? copy.speedFast : copy.speedDeep}
+                  aria-label={fastMode ? copy.speedFast : copy.speedDeep}
+                  className={`inline-flex h-8 w-8 sm:h-9 sm:w-auto sm:px-2.5 items-center justify-center gap-1 rounded-lg sm:rounded-xl text-[11px] font-semibold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                    fastMode
+                      ? 'glass-3d-primary text-white'
+                      : 'glass-3d-btn text-slate-800 dark:text-slate-100'
+                  }`}
+                >
+                  <Zap className="h-3.5 w-3.5 shrink-0" />
+                  <span className="hidden md:inline">
+                    {fastMode ? copy.speedFast : copy.speedDeep}
+                  </span>
                 </button>
               </div>
 
@@ -906,7 +894,7 @@ export function ChatWorkspace({
                   type="button"
                   onClick={onStopStreaming}
                   aria-label={copy.stop}
-                  className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-red-600 hover:bg-red-700 px-4 text-xs font-semibold text-white shadow-md transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  className="inline-flex h-8 sm:h-9 items-center gap-1.5 rounded-lg sm:rounded-xl bg-red-600 hover:bg-red-700 px-3 sm:px-4 text-xs font-semibold text-white shadow-md transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <Square className="h-3.5 w-3.5 fill-current" />
                   <span className="font-pixel">{copy.stop}</span>
@@ -922,7 +910,7 @@ export function ChatWorkspace({
                     attachedImages.length === 0
                   }
                   aria-label={copy.send}
-                  className="glass-3d-primary inline-flex h-10 items-center gap-2 rounded-xl disabled:opacity-45 disabled:shadow-none px-4 sm:px-5 text-xs sm:text-sm font-semibold text-white cursor-pointer disabled:cursor-not-allowed whitespace-nowrap shrink-0"
+                  className="glass-3d-primary inline-flex h-8 sm:h-9 items-center gap-1.5 sm:gap-2 rounded-lg sm:rounded-xl disabled:opacity-45 disabled:shadow-none px-3 sm:px-4 text-xs sm:text-sm font-semibold text-white cursor-pointer disabled:cursor-not-allowed whitespace-nowrap shrink-0"
                 >
                   <ArrowUp className="h-4 w-4" />
                   <span className="font-pixel">{copy.send}</span>

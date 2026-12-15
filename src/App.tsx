@@ -520,7 +520,7 @@ export default function App() {
       : copy.runtimePreviewLabel;
 
   return (
-    <div className="relative h-screen w-full overflow-hidden text-slate-900 dark:text-slate-100">
+    <div className="relative h-dvh w-full overflow-hidden text-slate-900 dark:text-slate-100">
       <ReactivePixelBackground theme={settings.theme} />
 
       <div className="pointer-events-none relative z-10 flex h-full w-full overflow-hidden">

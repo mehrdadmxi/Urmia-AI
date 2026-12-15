@@ -1,5 +1,6 @@
 import {
   DEFAULT_MODEL_ID,
+  resolveActiveModelId,
   type AppLang,
   type AppTheme,
   type WorkspaceMode,
@@ -80,10 +81,11 @@ export function loadSettings(): AppSettings {
       return {
         lang: parsed.lang === 'en' ? 'en' : 'fa',
         theme: parsed.theme === 'light' ? 'light' : 'dark',
-        defaultModel:
+        defaultModel: resolveActiveModelId(
           typeof parsed.defaultModel === 'string' && parsed.defaultModel.length > 0
             ? parsed.defaultModel
-            : DEFAULT_MODEL_ID,
+            : DEFAULT_MODEL_ID
+        ),
         customPrompt: typeof parsed.customPrompt === 'string' ? parsed.customPrompt : '',
         fastMode: typeof parsed.fastMode === 'boolean' ? parsed.fastMode : true,
         autoSpeak: typeof parsed.autoSpeak === 'boolean' ? parsed.autoSpeak : false,
@@ -96,10 +98,11 @@ export function loadSettings(): AppSettings {
       return {
         lang: legacy.lang === 'en' ? 'en' : 'fa',
         theme: 'dark',
-        defaultModel:
+        defaultModel: resolveActiveModelId(
           typeof legacy.defaultModel === 'string' && legacy.defaultModel.length > 0
             ? legacy.defaultModel
-            : DEFAULT_MODEL_ID,
+            : DEFAULT_MODEL_ID
+        ),
         customPrompt: typeof legacy.customPrompt === 'string' ? legacy.customPrompt : '',
         fastMode: typeof legacy.fastMode === 'boolean' ? legacy.fastMode : true,
         autoSpeak: typeof legacy.autoSpeak === 'boolean' ? legacy.autoSpeak : false,
@@ -137,13 +140,18 @@ export function loadConversations(): Conversation[] {
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return parsed.filter(
-      (c): c is Conversation =>
-        Boolean(c) &&
-        typeof c.id === 'string' &&
-        typeof c.title === 'string' &&
-        Array.isArray(c.messages)
-    );
+    return parsed
+      .filter(
+        (c): c is Conversation =>
+          Boolean(c) &&
+          typeof c.id === 'string' &&
+          typeof c.title === 'string' &&
+          Array.isArray(c.messages)
+      )
+      .map((c) => ({
+        ...c,
+        model: resolveActiveModelId(c.model),
+      }));
   } catch {
     return [];
   }

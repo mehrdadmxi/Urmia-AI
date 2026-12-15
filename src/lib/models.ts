@@ -49,13 +49,32 @@ export const CLOUDFLARE_MODELS: CloudflareModelOption[] = [
     descriptionEn: 'Multimodal Llama 4 model for visual reasoning and long context',
   },
   {
-    id: '@cf/qwen/qwen3-30b-a3b-fp8',
-    label: 'Qwen 3 30B Fast',
+    id: '@cf/qwen/qwen3.8-27b',
+    label: 'Qwen 3.8 27B Vision',
     provider: 'Qwen',
     bestFor: ['general', 'coding', 'document'],
-    contextLabel: '32K',
-    descriptionFa: 'سریع و بسیار کم‌مصرف در سهمیه رایگان، قوی در فارسی و کدنویسی',
-    descriptionEn: 'Ultra-efficient MoE model for fast chat, Persian, and coding',
+    contextLabel: '64K · Vision',
+    supportsVision: true,
+    descriptionFa: 'جایگزین جدید برای استدلال، فارسی، تصویر و کدنویسی دقیق',
+    descriptionEn: 'Modern multimodal reasoning model for Persian, coding, and vision',
+  },
+  {
+    id: '@cf/zai-org/glm-4.7-flash',
+    label: 'GLM 4.7 Flash',
+    provider: 'Z.ai',
+    bestFor: ['general', 'coding', 'document'],
+    contextLabel: '128K · Fast',
+    descriptionFa: 'بسیار سریع و فوق‌العاده کم‌مصرف در سهمیه رایگان کلودفلر',
+    descriptionEn: 'Ultra-low-cost fast reasoning and coding model for free tier',
+  },
+  {
+    id: '@cf/openai/gpt-oss-20b',
+    label: 'GPT-OSS 20B',
+    provider: 'OpenAI',
+    bestFor: ['coding', 'document', 'general'],
+    contextLabel: '128K · Reasoning',
+    descriptionFa: 'مدل متن‌باز OpenAI مناسب استدلال منطقی و برنامه‌نویسی',
+    descriptionEn: 'Open-weight reasoning model for logic, analysis, and coding',
   },
   {
     id: '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
@@ -84,31 +103,27 @@ export const CLOUDFLARE_MODELS: CloudflareModelOption[] = [
     descriptionFa: 'تخصصی برای نوشتن، دیباگ و بازنویسی کدهای فنی',
     descriptionEn: 'Specialized for software engineering and debugging',
   },
-  {
-    id: '@cf/deepseek-ai/deepseek-r1-distill-qwen-32b',
-    label: 'DeepSeek R1 Distill 32B',
-    provider: 'DeepSeek',
-    bestFor: ['coding', 'document'],
-    contextLabel: '32K',
-    descriptionFa: 'مناسب استدلال گام‌به‌گام، ریاضی و تحلیل مسائل پیچیده',
-    descriptionEn: 'Step-by-step reasoning for complex engineering and logic',
-  },
-  {
-    id: '@cf/qwen/qwen3.8-27b',
-    label: 'Qwen 3.8 27B Vision',
-    provider: 'Qwen',
-    bestFor: ['general', 'coding', 'document'],
-    contextLabel: '64K · Vision',
-    supportsVision: true,
-    descriptionFa: 'مدل چندمنظوره جدید با دقت بالا در فارسی، تصویر و کدنویسی',
-    descriptionEn: 'Balanced modern multimodal open-weight model',
-  },
 ];
 
 export const DEFAULT_MODEL_ID = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
 
+const DEPRECATED_MODEL_REPLACEMENTS: Record<string, string> = {
+  '@cf/deepseek-ai/deepseek-r1-distill-qwen-32b': '@cf/qwen/qwen3.8-27b',
+  '@cf/qwen/qwq-32b': '@cf/qwen/qwen3.8-27b',
+  '@cf/qwen/qwen3-30b-a3b-fp8': '@cf/zai-org/glm-4.7-flash',
+};
+
+const ACTIVE_MODEL_ID_SET = new Set(CLOUDFLARE_MODELS.map((m) => m.id));
+
+export function resolveActiveModelId(modelId?: string): string {
+  if (!modelId) return DEFAULT_MODEL_ID;
+  const migrated = DEPRECATED_MODEL_REPLACEMENTS[modelId] ?? modelId;
+  return ACTIVE_MODEL_ID_SET.has(migrated) ? migrated : DEFAULT_MODEL_ID;
+}
+
 export function isVisionModel(modelId: string): boolean {
-  return Boolean(CLOUDFLARE_MODELS.find((m) => m.id === modelId)?.supportsVision);
+  const activeId = resolveActiveModelId(modelId);
+  return Boolean(CLOUDFLARE_MODELS.find((m) => m.id === activeId)?.supportsVision);
 }
 
 export function buildSystemInstruction(params: {
