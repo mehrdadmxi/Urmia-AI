@@ -42,6 +42,7 @@ import {
 } from '../lib/models';
 import type { AttachedDocument, AttachedImage, Conversation } from '../lib/storage';
 import { MarkdownRenderer } from './MarkdownRenderer';
+import { ModelSelector } from './ModelSelector';
 import { UrmiaLogo } from './UrmiaLogo';
 
 interface ChatWorkspaceProps {
@@ -165,6 +166,10 @@ export function ChatWorkspace({
   useEffect(() => {
     if (!mobileDrawerOpen) return;
     const handleOutsidePointerDown = (event: PointerEvent) => {
+      const target = event.target as Element | null;
+      if (target?.closest('[data-model-selector-portal="true"]')) {
+        return;
+      }
       if (
         mobileDrawerRef.current &&
         !mobileDrawerRef.current.contains(event.target as Node)
@@ -475,21 +480,16 @@ export function ChatWorkspace({
                 })}
               </div>
 
-              <select
-                aria-label={copy.modelLabel}
+              <ModelSelector
+                ariaLabel={copy.modelLabel}
                 value={conversation.model}
-                onChange={(e) => {
-                  onModelChange(e.target.value);
+                lang={lang}
+                fullWidth
+                onChange={(modelId) => {
+                  onModelChange(modelId);
                   setMobileDrawerOpen(false);
                 }}
-                className="glass-ultra-control h-9 w-full rounded-xl px-2.5 text-xs font-semibold text-slate-950 dark:text-slate-100 focus:border-blue-600 focus:outline-none"
-              >
-                {CLOUDFLARE_MODELS.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.label} ({m.contextLabel})
-                  </option>
-                ))}
-              </select>
+              />
             </div>
           </div>
         </div>
@@ -526,18 +526,13 @@ export function ChatWorkspace({
             >
               {copy.modelLabel}:
             </label>
-            <select
+            <ModelSelector
               id="cf-model-select"
+              ariaLabel={copy.modelLabel}
               value={conversation.model}
-              onChange={(e) => onModelChange(e.target.value)}
-              className="glass-ultra-control h-9 max-w-[220px] md:max-w-[260px] rounded-xl px-2.5 text-xs font-semibold text-slate-950 dark:text-slate-100 focus:border-blue-600 focus:outline-none"
-            >
-              {CLOUDFLARE_MODELS.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.label} ({m.contextLabel})
-                </option>
-              ))}
-            </select>
+              lang={lang}
+              onChange={onModelChange}
+            />
           </div>
         </div>
       </div>

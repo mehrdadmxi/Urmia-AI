@@ -10,6 +10,8 @@ export interface CloudflareModelOption {
   contextLabel: string;
   supportsVision?: boolean;
   isVisionSpecialist?: boolean;
+  roleFa: string;
+  roleEn: string;
   descriptionFa: string;
   descriptionEn: string;
 }
@@ -24,7 +26,9 @@ export const CLOUDFLARE_MODELS: CloudflareModelOption[] = [
     bestFor: ['general', 'coding', 'document'],
     contextLabel: '256K · Vision',
     supportsVision: true,
-    descriptionFa: 'تحلیل تصویر، اسکرین‌شات و چت فارسی با مصرف بسیار کم Neuron',
+    roleFa: 'تحلیل تصویر، اسناد طولانی و چت فارسی',
+    roleEn: 'Vision, Long Context & General',
+    descriptionFa: 'بهترین گزینه برای بررسی عکس و اسکرین‌شات، اسناد بسیار طولانی و مکالمه فارسی با مصرف کم سهمیه',
     descriptionEn: 'Multimodal vision + text with 256K context & ultra-low neuron cost',
   },
   {
@@ -35,8 +39,10 @@ export const CLOUDFLARE_MODELS: CloudflareModelOption[] = [
     contextLabel: 'Vision · 9B MoE',
     supportsVision: true,
     isVisionSpecialist: true,
-    descriptionFa: 'مدل تخصصی و سریع کلودفلر برای درک و توصیف تصویر',
-    descriptionEn: 'Fast Cloudflare-hosted edge vision model for image understanding',
+    roleFa: 'تخصصی درک و توصیف سریع تصویر',
+    roleEn: 'Dedicated Fast Vision',
+    descriptionFa: 'مدل تخصصی و سبک برای تشخیص جزئیات عکس، اشیا و پاسخ سریع درباره تصاویر',
+    descriptionEn: 'Fast Cloudflare-hosted edge vision model specialized in image understanding',
   },
   {
     id: '@cf/meta/llama-4-scout-17b-16e-instruct',
@@ -45,8 +51,10 @@ export const CLOUDFLARE_MODELS: CloudflareModelOption[] = [
     bestFor: ['general', 'document', 'coding'],
     contextLabel: '128K · Vision',
     supportsVision: true,
-    descriptionFa: 'مدل جدید چندرسانه‌ای متا برای تحلیل تصویر و گفتگو',
-    descriptionEn: 'Multimodal Llama 4 model for visual reasoning and long context',
+    roleFa: 'چندرسانه‌ای و تحلیل هم‌زمان تصویر و متن',
+    roleEn: 'Multimodal Visual Reasoning',
+    descriptionFa: 'مناسب تحلیل ترکیبی تصویر و متن طولانی، بررسی رابط کاربری و گفتگوی چندمرحله‌ای',
+    descriptionEn: 'Multimodal Llama 4 model for visual reasoning and long-context chats',
   },
   {
     id: '@cf/qwen/qwen3.8-27b',
@@ -55,7 +63,9 @@ export const CLOUDFLARE_MODELS: CloudflareModelOption[] = [
     bestFor: ['general', 'coding', 'document'],
     contextLabel: '64K · Vision',
     supportsVision: true,
-    descriptionFa: 'جایگزین جدید برای استدلال، فارسی، تصویر و کدنویسی دقیق',
+    roleFa: 'استدلال پیشرفته، فارسی قوی و تصویر',
+    roleEn: 'Reasoning, Coding & Vision',
+    descriptionFa: 'قدرتمند در استدلال پیچیده، نگارش دقیق فارسی، حل مسئله، کدنویسی و تحلیل تصویر',
     descriptionEn: 'Modern multimodal reasoning model for Persian, coding, and vision',
   },
   {
@@ -64,7 +74,9 @@ export const CLOUDFLARE_MODELS: CloudflareModelOption[] = [
     provider: 'Z.ai',
     bestFor: ['general', 'coding', 'document'],
     contextLabel: '128K · Fast',
-    descriptionFa: 'بسیار سریع و فوق‌العاده کم‌مصرف در سهمیه رایگان کلودفلر',
+    roleFa: 'سریع و فوق‌العاده کم‌مصرف در سهمیه',
+    roleEn: 'Fast & Free-Tier Efficient',
+    descriptionFa: 'سرعت بالا با کمترین مصرف سهمیه رایگان کلودفلر؛ مناسب چت روزمره، خلاصه‌سازی و کد سبک',
     descriptionEn: 'Ultra-low-cost fast reasoning and coding model for free tier',
   },
   {
@@ -73,7 +85,9 @@ export const CLOUDFLARE_MODELS: CloudflareModelOption[] = [
     provider: 'OpenAI',
     bestFor: ['coding', 'document', 'general'],
     contextLabel: '128K · Reasoning',
-    descriptionFa: 'مدل متن‌باز OpenAI مناسب استدلال منطقی و برنامه‌نویسی',
+    roleFa: 'استدلال منطقی، تحلیل و برنامه‌نویسی',
+    roleEn: 'Logic, Analysis & Coding',
+    descriptionFa: 'مدل متن‌باز OpenAI برای استدلال گام‌به‌گام، تحلیل ساختاریافته و حل مسائل برنامه‌نویسی',
     descriptionEn: 'Open-weight reasoning model for logic, analysis, and coding',
   },
   {
@@ -82,8 +96,10 @@ export const CLOUDFLARE_MODELS: CloudflareModelOption[] = [
     provider: 'Meta',
     bestFor: ['general', 'document'],
     contextLabel: '128K',
-    descriptionFa: 'سریع و قدرتمند برای مکالمه روزمره، ترجمه و تحلیل متن',
-    descriptionEn: 'Fast multilingual model for general chat and synthesis',
+    roleFa: 'چت جامع، ترجمه و تولید محتوا',
+    roleEn: 'All-Round Chat & Translation',
+    descriptionFa: 'قدرتمند و متعادل برای مکالمه روزمره، ترجمه روان، ایده‌پردازی و جمع‌بندی متن',
+    descriptionEn: 'Fast multilingual model for general chat, writing, and synthesis',
   },
   {
     id: '@cf/meta/llama-3.1-8b-instruct-fast',
@@ -91,7 +107,9 @@ export const CLOUDFLARE_MODELS: CloudflareModelOption[] = [
     provider: 'Meta',
     bestFor: ['general'],
     contextLabel: '128K',
-    descriptionFa: 'پاسخ‌دهی فوری و بسیار سریع برای گفتگوهای روزمره',
+    roleFa: 'پاسخ‌دهی فوری و کارهای سبک',
+    roleEn: 'Instant Lightweight Q&A',
+    descriptionFa: 'سریع‌ترین پاسخ‌دهی با کمترین تاخیر برای سوالات کوتاه، دستورات ساده و چت سریع',
     descriptionEn: 'Ultra-low-latency model for instant everyday answers',
   },
   {
@@ -100,8 +118,10 @@ export const CLOUDFLARE_MODELS: CloudflareModelOption[] = [
     provider: 'Qwen',
     bestFor: ['coding'],
     contextLabel: '32K',
-    descriptionFa: 'تخصصی برای نوشتن، دیباگ و بازنویسی کدهای فنی',
-    descriptionEn: 'Specialized for software engineering and debugging',
+    roleFa: 'کدنویسی تخصصی، دیباگ و بازنویسی',
+    roleEn: 'Dedicated Software & Debug',
+    descriptionFa: 'مدل تخصصی برنامه‌نویسی برای نوشتن کد تمیز، پیدا کردن باگ، ریفکتور و طراحی معماری',
+    descriptionEn: 'Specialized for software engineering, code review, and debugging',
   },
 ];
 

@@ -1,12 +1,9 @@
 import { useState } from 'react';
 import { X } from 'lucide-react';
 import type { CopyBundle } from '../lib/i18n';
-import {
-  CLOUDFLARE_MODELS,
-  type AppLang,
-  type AppTheme,
-} from '../lib/models';
+import type { AppLang, AppTheme } from '../lib/models';
 import type { AppSettings } from '../lib/storage';
+import { ModelSelector } from './ModelSelector';
 
 interface SettingsModalProps {
   open: boolean;
@@ -130,18 +127,14 @@ export function SettingsModal({
             >
               {copy.defaultModelLabel}
             </label>
-            <select
+            <ModelSelector
               id="default-model-select"
+              ariaLabel={copy.defaultModelLabel}
               value={defaultModel}
-              onChange={(e) => setDefaultModel(e.target.value)}
-              className="glass-3d-input w-full rounded-xl px-3 py-2 text-sm text-slate-950 dark:text-white focus:border-blue-600 focus:outline-none"
-            >
-              {CLOUDFLARE_MODELS.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.label} — {lang === 'fa' ? m.descriptionFa : m.descriptionEn}
-                </option>
-              ))}
-            </select>
+              lang={lang}
+              variant="modal"
+              onChange={setDefaultModel}
+            />
           </div>
 
           <div className="space-y-1.5">
