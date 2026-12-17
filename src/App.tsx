@@ -288,6 +288,11 @@ export default function App() {
         throw new Error(errMessage);
       }
 
+      const contentType = response.headers.get('content-type') ?? '';
+      if (!contentType.includes('text/event-stream')) {
+        throw new Error('Unexpected response from API endpoint (expected event stream).');
+      }
+
       if (!response.body) {
         throw new Error('Empty response stream.');
       }
@@ -312,6 +317,33 @@ export default function App() {
         }));
       };
 
+      const processSseLine = (line: string) => {
+        const trimmed = line.trim();
+        if (!trimmed.startsWith('data:')) return;
+        const payload = trimmed.slice(5).trim();
+        if (!payload || payload === '[DONE]') return;
+
+        try {
+          const parsed = JSON.parse(payload) as {
+            text?: string;
+            error?: string;
+          };
+          if (parsed.error) {
+            throw new Error(parsed.error);
+          }
+          if (parsed.text) {
+            accumulated += parsed.text;
+            if (rafId === null) {
+              rafId = window.requestAnimationFrame(flushToState);
+            }
+          }
+        } catch (innerErr) {
+          if (innerErr instanceof Error && innerErr.message) {
+            throw innerErr;
+          }
+        }
+      };
+
       try {
         while (true) {
           const { done, value } = await reader.read();
@@ -322,30 +354,13 @@ export default function App() {
           buffer = lines.pop() ?? '';
 
           for (const line of lines) {
-            const trimmed = line.trim();
-            if (!trimmed.startsWith('data:')) continue;
-            const payload = trimmed.slice(5).trim();
-            if (!payload || payload === '[DONE]') continue;
-
-            try {
-              const parsed = JSON.parse(payload) as {
-                text?: string;
-                error?: string;
-              };
-              if (parsed.error) {
-                throw new Error(parsed.error);
-              }
-              if (parsed.text) {
-                accumulated += parsed.text;
-                if (rafId === null) {
-                  rafId = window.requestAnimationFrame(flushToState);
-                }
-              }
-            } catch (innerErr) {
-              if (innerErr instanceof Error && innerErr.message) {
-                throw innerErr;
-              }
-            }
+            processSseLine(line);
+          }
+        }
+        buffer += decoder.decode();
+        if (buffer.trim()) {
+          for (const line of buffer.split('\n')) {
+            processSseLine(line);
           }
         }
       } finally {
@@ -357,7 +372,11 @@ export default function App() {
         }
       }
 
-      return accumulated || null;
+      if (!accumulated.trim()) {
+        throw new Error('Model returned an empty response. Please try again.');
+      }
+
+      return accumulated;
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') {
         return null;

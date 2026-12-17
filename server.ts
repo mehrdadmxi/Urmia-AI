@@ -43,7 +43,7 @@ const __dirname = path.dirname(__filename);
 const PORT = Number(process.env.PORT || 3000);
 
 let cachedAi: GoogleGenAI | null = null;
-let cachedTtsAi: GoogleGenAI | null = null;
+let cachedAudioAi: GoogleGenAI | null = null;
 
 function parseDataUrl(
   dataUrl: string,
@@ -76,13 +76,13 @@ function getGeminiClient(): GoogleGenAI {
   return cachedAi;
 }
 
-function getTtsClient(): GoogleGenAI {
+function getAudioClient(): GoogleGenAI {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
     throw new Error('GEMINI_API_KEY is not configured in the server environment.');
   }
-  if (!cachedTtsAi) {
-    cachedTtsAi = new GoogleGenAI({
+  if (!cachedAudioAi) {
+    cachedAudioAi = new GoogleGenAI({
       apiKey,
       apiVersion: 'v1beta',
       httpOptions: {
@@ -92,7 +92,7 @@ function getTtsClient(): GoogleGenAI {
       },
     });
   }
-  return cachedTtsAi;
+  return cachedAudioAi;
 }
 
 async function startServer() {
@@ -100,6 +100,7 @@ async function startServer() {
   app.use(express.json({ limit: '20mb' }));
 
   app.get('/api/health', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
     res.json({
       ok: true,
       runtime: 'node-gemini',
@@ -192,8 +193,10 @@ async function startServer() {
     res.flushHeaders?.();
 
     const abortController = new AbortController();
-    req.on('close', () => {
-      abortController.abort();
+    res.on('close', () => {
+      if (!res.writableEnded) {
+        abortController.abort();
+      }
     });
 
     try {
@@ -204,30 +207,42 @@ async function startServer() {
         model: useLiteModel ? 'gemini-3.5-flash-lite' : 'gemini-4-hydrogen',
         contents,
         config: useLiteModel
-          ? { systemInstruction }
+          ? { systemInstruction, abortSignal: abortController.signal }
           : {
               systemInstruction,
+              abortSignal: abortController.signal,
               thinkingConfig: {
                 thinkingLevel: fastMode ? ThinkingLevel.LOW : ThinkingLevel.MEDIUM,
               },
             },
       });
 
+      let emittedAnyText = false;
       for await (const chunk of stream) {
         if (abortController.signal.aborted) {
           break;
         }
         const text = chunk.text;
         if (text) {
+          emittedAnyText = true;
           res.write(`data: ${JSON.stringify({ text })}\n\n`);
         }
       }
 
       if (!abortController.signal.aborted) {
+        if (!emittedAnyText) {
+          res.write(
+            `data: ${JSON.stringify({ error: 'Model returned an empty response.' })}\n\n`
+          );
+        }
         res.write('data: [DONE]\n\n');
       }
       res.end();
     } catch (error) {
+      if (abortController.signal.aborted) {
+        if (!res.writableEnded) res.end();
+        return;
+      }
       const message =
         error instanceof Error ? error.message : 'Failed to generate AI response.';
       if (!res.headersSent) {
@@ -254,27 +269,26 @@ async function startServer() {
     const lang: AppLang = body?.lang === 'en' ? 'en' : 'fa';
 
     try {
-      const ai = getGeminiClient();
-      const response = await ai.models.generateContent({
+      const audioAi = getAudioClient();
+      const interaction = await audioAi.interactions.create({
         model: 'gemini-3.5-transcribe',
-        contents: {
-          parts: [
-            {
-              inlineData: {
-                mimeType,
-                data: audioBase64,
-              },
-            },
-            {
-              text:
-                lang === 'fa'
-                  ? 'Transcribe this spoken audio accurately in Persian or English. Return only the spoken text without timestamps or extra commentary.'
-                  : 'Transcribe this spoken audio accurately. Return only the spoken text without timestamps or extra commentary.',
-            },
-          ],
-        },
+        input: [
+          {
+            type: 'audio',
+            data: audioBase64,
+            mime_type: mimeType,
+          },
+          {
+            type: 'text',
+            text:
+              lang === 'fa'
+                ? 'Transcribe this spoken audio accurately in Persian or English. Return only the spoken text without timestamps or extra commentary.'
+                : 'Transcribe this spoken audio accurately. Return only the spoken text without timestamps or extra commentary.',
+          },
+        ],
+        store: false,
       });
-      res.json({ text: (response.text ?? '').trim() });
+      res.json({ text: (interaction.output_text ?? '').trim() });
     } catch (error) {
       const message =
         error instanceof Error ? error.message : 'Audio transcription failed.';
@@ -293,38 +307,37 @@ async function startServer() {
     const lang: AppLang = body?.lang === 'en' ? 'en' : 'fa';
 
     try {
-      const ttsAi = getTtsClient();
-      const response = await ttsAi.models.generateContent({
+      const audioAi = getAudioClient();
+      const interaction = await audioAi.interactions.create({
         model: 'gemini-3.8-flash-lite-tts',
-        contents: [
+        input: [
           {
-            role: 'user',
-            parts: [
+            type: 'text',
+            text: text.slice(0, 2000),
+            annotations: [
               {
-                text: text.slice(0, 2000),
-                speechMetadata: {
-                  style:
-                    lang === 'fa'
-                      ? 'Clear, natural, warm Persian conversational assistant'
-                      : 'Clear, natural, warm conversational assistant',
-                },
+                type: 'speech_metadata',
+                style:
+                  lang === 'fa'
+                    ? 'Clear, natural, warm Persian conversational assistant'
+                    : 'Clear, natural, warm conversational assistant',
               },
             ],
           },
         ],
-        config: {
-          responseModalities: ['AUDIO'],
-          speechConfig: {
-            voiceConfig: {
-              prebuiltVoiceConfig: { voiceName: 'Kore' },
+        response_format: { type: 'audio' },
+        generation_config: {
+          speech_config: [
+            {
+              language: lang === 'fa' ? 'fa-IR' : 'en-US',
+              voice: 'Kore',
             },
-          },
+          ],
         },
+        store: false,
       });
 
-      const base64Audio =
-        response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
-
+      const base64Audio = interaction.output_audio?.data;
       if (!base64Audio) {
         res.json({ mode: 'browser' });
         return;
@@ -332,7 +345,7 @@ async function startServer() {
 
       res.json({
         mode: 'wav',
-        mimeType: 'audio/wav',
+        mimeType: interaction.output_audio?.mime_type || 'audio/wav',
         audioBase64: base64Audio,
       });
     } catch {

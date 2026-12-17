@@ -32,6 +32,7 @@ interface WorkersAiBinding {
           image?: string;
           question?: string;
           reasoning?: boolean;
+          max_tokens?: number;
           stream?: boolean;
         }
   ) => Promise<
@@ -39,8 +40,10 @@ interface WorkersAiBinding {
     | {
         response?: string;
         answer?: string;
+        caption?: string;
         description?: string;
         text?: string;
+        output_text?: string;
         choices?: Array<{ message?: { content?: string } }>;
       }
   >;
@@ -75,24 +78,52 @@ interface ChatRequestBody {
   documents?: Array<{ name: string; content: string }>;
 }
 
+const CORS_HEADERS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type',
+};
+
 function extractResultText(result: unknown): string {
   if (typeof result === 'string') return result;
   if (!result || typeof result !== 'object') return '';
   const obj = result as Record<string, unknown>;
   if (typeof obj.response === 'string') return obj.response;
   if (typeof obj.answer === 'string') return obj.answer;
+  if (typeof obj.caption === 'string') return obj.caption;
   if (typeof obj.description === 'string') return obj.description;
   if (typeof obj.text === 'string') return obj.text;
+  if (typeof obj.output_text === 'string') return obj.output_text;
+  if (typeof obj.token === 'string') return obj.token;
+  if (typeof obj.chunk === 'string') return obj.chunk;
+  if (typeof obj.delta === 'string') return obj.delta;
+  if (obj.delta && typeof obj.delta === 'object') {
+    const d = obj.delta as { content?: unknown; text?: unknown };
+    if (typeof d.content === 'string') return d.content;
+    if (typeof d.text === 'string') return d.text;
+  }
   const choices = obj.choices;
   if (Array.isArray(choices) && choices.length > 0) {
     const first = choices[0] as {
-      delta?: { content?: string };
+      delta?: { content?: string; text?: string };
       message?: { content?: string };
     };
-    return first.delta?.content ?? first.message?.content ?? '';
+    return (
+      first.delta?.content ??
+      first.delta?.text ??
+      first.message?.content ??
+      ''
+    );
   }
   return '';
 }
+
+export const onRequestOptions = async (): Promise<Response> => {
+  return new Response(null, {
+    status: 204,
+    headers: CORS_HEADERS,
+  });
+};
 
 export const onRequestPost = async (context: PagesContext): Promise<Response> => {
   const { request, env } = context;
@@ -105,7 +136,7 @@ export const onRequestPost = async (context: PagesContext): Promise<Response> =>
       }),
       {
         status: 500,
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...CORS_HEADERS },
       }
     );
   }
@@ -116,14 +147,14 @@ export const onRequestPost = async (context: PagesContext): Promise<Response> =>
   } catch {
     return new Response(JSON.stringify({ error: 'Invalid JSON request body.' }), {
       status: 400,
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...CORS_HEADERS },
     });
   }
 
   if (!body || !Array.isArray(body.messages) || body.messages.length === 0) {
     return new Response(JSON.stringify({ error: 'Messages array is required.' }), {
       status: 400,
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...CORS_HEADERS },
     });
   }
 
@@ -163,7 +194,7 @@ export const onRequestPost = async (context: PagesContext): Promise<Response> =>
   if (sanitizedMessages.length === 0) {
     return new Response(JSON.stringify({ error: 'At least one non-empty message is required.' }), {
       status: 400,
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...CORS_HEADERS },
     });
   }
 
@@ -186,19 +217,20 @@ export const onRequestPost = async (context: PagesContext): Promise<Response> =>
       | {
           response?: string;
           answer?: string;
+          caption?: string;
           description?: string;
           text?: string;
+          output_text?: string;
           choices?: Array<{ message?: { content?: string } }>;
         };
 
     if (targetModel === MOONDREAM_MODEL_ID && hasAnyImages) {
-      // Find the most recent image + question for Moondream's native task schema
+      // Moondream 3.1 returns reliable `{ answer }` JSON with `stream: false`
       const lastImageIdx = imageMsgIndices[imageMsgIndices.length - 1];
       const latestImage = sanitizedMessages[lastImageIdx]?.images?.[0]?.dataUrl;
       const lastUserMsg = [...sanitizedMessages].reverse().find((m) => m.role === 'user');
       const rawPrompt =
-        lastUserMsg?.content.trim() ||
-        (lang === 'fa' ? 'Describe this image in detail.' : 'Describe this image in detail.');
+        lastUserMsg?.content.trim() || 'Describe this image in detail.';
       const fullPrompt = docsPrefix ? `${docsPrefix}${rawPrompt}` : rawPrompt;
       const question =
         lang === 'fa'
@@ -210,7 +242,8 @@ export const onRequestPost = async (context: PagesContext): Promise<Response> =>
         image: latestImage,
         question,
         reasoning: !fastMode,
-        stream: true,
+        max_tokens: fastMode ? 1024 : 2048,
+        stream: false,
       });
     } else {
       if (targetModel === MOONDREAM_MODEL_ID && !hasAnyImages) {
@@ -251,7 +284,7 @@ export const onRequestPost = async (context: PagesContext): Promise<Response> =>
       aiResult = await env.AI.run(targetModel, {
         messages: cfMessages,
         stream: true,
-        max_tokens: fastMode ? 1536 : 2048,
+        max_tokens: fastMode ? 2048 : 3072,
       });
     }
 
@@ -260,6 +293,30 @@ export const onRequestPost = async (context: PagesContext): Promise<Response> =>
     if (aiResult instanceof ReadableStream) {
       const decoder = new TextDecoder();
       let buffer = '';
+      let emittedAnyText = false;
+
+      const processLine = (
+        line: string,
+        controller: ReadableStreamDefaultController<Uint8Array>
+      ) => {
+        const trimmed = line.trim();
+        if (!trimmed.startsWith('data:')) return;
+        const payload = trimmed.slice(5).trim();
+        if (!payload || payload === '[DONE]') return;
+
+        try {
+          const parsed = JSON.parse(payload);
+          const text = extractResultText(parsed);
+          if (text) {
+            emittedAnyText = true;
+            controller.enqueue(
+              encoder.encode(`data: ${JSON.stringify({ text })}\n\n`)
+            );
+          }
+        } catch {
+          // Ignore malformed partial SSE frames
+        }
+      };
 
       const transformed = new ReadableStream<Uint8Array>({
         async start(controller) {
@@ -273,23 +330,23 @@ export const onRequestPost = async (context: PagesContext): Promise<Response> =>
               buffer = lines.pop() ?? '';
 
               for (const line of lines) {
-                const trimmed = line.trim();
-                if (!trimmed.startsWith('data:')) continue;
-                const payload = trimmed.slice(5).trim();
-                if (!payload || payload === '[DONE]') continue;
-
-                try {
-                  const parsed = JSON.parse(payload);
-                  const text = extractResultText(parsed);
-                  if (text) {
-                    controller.enqueue(
-                      encoder.encode(`data: ${JSON.stringify({ text })}\n\n`)
-                    );
-                  }
-                } catch {
-                  // Ignore malformed partial SSE frames
-                }
+                processLine(line, controller);
               }
+            }
+            buffer += decoder.decode();
+            if (buffer.trim()) {
+              for (const line of buffer.split('\n')) {
+                processLine(line, controller);
+              }
+            }
+            if (!emittedAnyText) {
+              controller.enqueue(
+                encoder.encode(
+                  `data: ${JSON.stringify({
+                    error: 'Model returned an empty response. Please try again or switch models.',
+                  })}\n\n`
+                )
+              );
             }
             controller.enqueue(encoder.encode('data: [DONE]\n\n'));
             controller.close();
@@ -309,19 +366,29 @@ export const onRequestPost = async (context: PagesContext): Promise<Response> =>
           'Content-Type': 'text/event-stream; charset=utf-8',
           'Cache-Control': 'no-cache, no-transform',
           'X-Accel-Buffering': 'no',
+          ...CORS_HEADERS,
         },
       });
     }
 
     const singleText = extractResultText(aiResult);
+    if (!singleText) {
+      return new Response(
+        JSON.stringify({
+          error: 'Model returned an empty response. Please try again or switch models.',
+        }),
+        {
+          status: 502,
+          headers: { 'Content-Type': 'application/json', ...CORS_HEADERS },
+        }
+      );
+    }
 
     const singleStream = new ReadableStream<Uint8Array>({
       start(controller) {
-        if (singleText) {
-          controller.enqueue(
-            encoder.encode(`data: ${JSON.stringify({ text: singleText })}\n\n`)
-          );
-        }
+        controller.enqueue(
+          encoder.encode(`data: ${JSON.stringify({ text: singleText })}\n\n`)
+        );
         controller.enqueue(encoder.encode('data: [DONE]\n\n'));
         controller.close();
       },
@@ -331,6 +398,7 @@ export const onRequestPost = async (context: PagesContext): Promise<Response> =>
       headers: {
         'Content-Type': 'text/event-stream; charset=utf-8',
         'Cache-Control': 'no-cache, no-transform',
+        ...CORS_HEADERS,
       },
     });
   } catch (error) {
@@ -338,7 +406,7 @@ export const onRequestPost = async (context: PagesContext): Promise<Response> =>
       error instanceof Error ? error.message : 'Workers AI execution failed.';
     return new Response(JSON.stringify({ error: message }), {
       status: 500,
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...CORS_HEADERS },
     });
   }
 };

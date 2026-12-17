@@ -108,9 +108,12 @@ export async function parseUploadedImage(file: File): Promise<AttachedImage> {
     const height = img.naturalHeight || img.height;
 
     const maxSide = Math.max(width, height);
-    const scale = maxSide > MAX_IMAGE_DIMENSION ? MAX_IMAGE_DIMENSION / maxSide : 1;
-    const targetW = Math.max(1, Math.round(width * scale));
-    const targetH = Math.max(1, Math.round(height * scale));
+    const minSide = Math.min(width, height);
+    const scaleDown = maxSide > MAX_IMAGE_DIMENSION ? MAX_IMAGE_DIMENSION / maxSide : 1;
+    const scaleUp = minSide > 0 && minSide < 16 ? 16 / minSide : 1;
+    const scale = scaleUp > 1 ? scaleUp : scaleDown;
+    const targetW = Math.max(16, Math.round(width * scale));
+    const targetH = Math.max(16, Math.round(height * scale));
 
     const shouldKeepOriginal =
       scale === 1 &&
