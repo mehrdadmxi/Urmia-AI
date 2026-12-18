@@ -17,6 +17,7 @@ export interface CloudflareModelOption {
 }
 
 export const DEFAULT_VISION_MODEL_ID = '@cf/google/gemma-4-26b-a4b-it';
+export const FREEAI_CODING_MODEL_ID = 'auto/coding:free';
 
 export const CLOUDFLARE_MODELS: CloudflareModelOption[] = [
   {
@@ -111,6 +112,17 @@ export const CLOUDFLARE_MODELS: CloudflareModelOption[] = [
     roleEn: 'Instant Lightweight Q&A',
     descriptionFa: 'سریع‌ترین پاسخ‌دهی با کمترین تاخیر برای سوالات کوتاه، دستورات ساده و چت سریع',
     descriptionEn: 'Ultra-low-latency model for instant everyday answers',
+  },
+  {
+    id: FREEAI_CODING_MODEL_ID,
+    label: 'FreeAI Auto Coding',
+    provider: 'FreeAI',
+    bestFor: ['coding', 'general'],
+    contextLabel: '128K · FreeAI',
+    roleFa: 'کدنویسی هوشمند (مسیریاب خودکار FreeAI)',
+    roleEn: 'Auto Best Free Coding Model',
+    descriptionFa: 'اتصال به سرویس FreeAI؛ انتخاب خودکار قوی‌ترین مدل رایگان کدنویسی برای برنامه‌نویسی و دیباگ',
+    descriptionEn: 'Routes via FreeAI to the strongest available free coding model for code & debugging',
   },
   {
     id: '@cf/qwen/qwen2.5-coder-32b-instruct',

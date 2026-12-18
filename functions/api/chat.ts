@@ -1,6 +1,7 @@
 import {
   buildSystemInstruction,
   DEFAULT_VISION_MODEL_ID,
+  FREEAI_CODING_MODEL_ID,
   isVisionModel,
   resolveActiveModelId,
   type AppLang,
@@ -51,6 +52,43 @@ interface WorkersAiBinding {
 
 interface Env {
   AI?: WorkersAiBinding;
+  FREEAI_API_KEY?: string;
+  FREEAI_BASE_URL?: string;
+}
+
+const DEFAULT_FREEAI_BASE_URL = 'https://www.freeai.com/api/v1';
+
+function resolveFreeAiEndpoint(rawBaseUrl?: string): string {
+  const candidate = (rawBaseUrl?.trim() || DEFAULT_FREEAI_BASE_URL).replace(/\/+$/, '');
+  const parsed = new URL(candidate);
+  if (parsed.protocol !== 'https:') {
+    throw new Error('FREEAI_BASE_URL must use HTTPS.');
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (
+    host === 'localhost' ||
+    host === '127.0.0.1' ||
+    host === '::1' ||
+    host.startsWith('10.') ||
+    host.startsWith('192.168.') ||
+    host === '169.254.169.254'
+  ) {
+    throw new Error('Invalid FREEAI_BASE_URL host.');
+  }
+  return `${parsed.toString().replace(/\/+$/, '')}/chat/completions`;
+}
+
+function extractOpenAiDeltaText(payload: unknown): string {
+  if (!payload || typeof payload !== 'object') return '';
+  const choices = (payload as { choices?: unknown }).choices;
+  if (!Array.isArray(choices) || choices.length === 0) return '';
+  const first = choices[0] as {
+    delta?: { content?: unknown };
+    message?: { content?: unknown };
+  };
+  if (typeof first.delta?.content === 'string') return first.delta.content;
+  if (typeof first.message?.content === 'string') return first.message.content;
+  return '';
 }
 
 interface PagesContext {
@@ -128,19 +166,6 @@ export const onRequestOptions = async (): Promise<Response> => {
 export const onRequestPost = async (context: PagesContext): Promise<Response> => {
   const { request, env } = context;
 
-  if (!env.AI) {
-    return new Response(
-      JSON.stringify({
-        error:
-          'Cloudflare Workers AI binding ("AI") is not configured. Add [ai] binding = "AI" in Cloudflare Pages Settings > Functions > Bindings.',
-      }),
-      {
-        status: 500,
-        headers: { 'Content-Type': 'application/json', ...CORS_HEADERS },
-      }
-    );
-  }
-
   let body: ChatRequestBody;
   try {
     body = (await request.json()) as ChatRequestBody;
@@ -209,6 +234,213 @@ export const onRequestPost = async (context: PagesContext): Promise<Response> =>
   let targetModel = selectedModel;
   if (hasAnyImages && !isVisionModel(targetModel)) {
     targetModel = DEFAULT_VISION_MODEL_ID;
+  }
+
+  if (targetModel === FREEAI_CODING_MODEL_ID) {
+    const freeAiKey = env.FREEAI_API_KEY?.trim();
+    if (!freeAiKey) {
+      return new Response(
+        JSON.stringify({
+          error:
+            lang === 'fa'
+              ? 'کلید FREEAI_API_KEY در تنظیمات محیطی سرور (Cloudflare Secrets) تعریف نشده است.'
+              : 'FREEAI_API_KEY is not configured in server environment secrets.',
+        }),
+        {
+          status: 500,
+          headers: { 'Content-Type': 'application/json', ...CORS_HEADERS },
+        }
+      );
+    }
+
+    try {
+      const endpoint = resolveFreeAiEndpoint(env.FREEAI_BASE_URL);
+      const openAiMessages = [
+        { role: 'system' as const, content: systemInstruction },
+        ...sanitizedMessages.map((msg, idx) => {
+          const isLastUser = idx === sanitizedMessages.length - 1 && msg.role === 'user';
+          const baseText = msg.content.trim();
+          const content = isLastUser && docsPrefix ? `${docsPrefix}${baseText}` : baseText;
+          return {
+            role: msg.role,
+            content,
+          };
+        }),
+      ];
+
+      const upstreamRes = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${freeAiKey}`,
+        },
+        body: JSON.stringify({
+          model: FREEAI_CODING_MODEL_ID,
+          messages: openAiMessages,
+          stream: true,
+          max_tokens: fastMode ? 2048 : 4096,
+        }),
+      });
+
+      if (!upstreamRes.ok) {
+        let errMessage = `FreeAI HTTP ${upstreamRes.status}`;
+        try {
+          const errJson = (await upstreamRes.json()) as {
+            error?: { message?: string } | string;
+          };
+          if (typeof errJson.error === 'string' && errJson.error) {
+            errMessage = errJson.error;
+          } else if (
+            errJson.error &&
+            typeof errJson.error === 'object' &&
+            typeof errJson.error.message === 'string'
+          ) {
+            errMessage = errJson.error.message;
+          }
+        } catch {
+          // Keep HTTP status message
+        }
+        return new Response(JSON.stringify({ error: errMessage }), {
+          status: upstreamRes.status >= 400 ? upstreamRes.status : 502,
+          headers: { 'Content-Type': 'application/json', ...CORS_HEADERS },
+        });
+      }
+
+      const encoder = new TextEncoder();
+      const contentType = upstreamRes.headers.get('content-type') || '';
+
+      if (upstreamRes.body && contentType.includes('text/event-stream')) {
+        const decoder = new TextDecoder();
+        let buffer = '';
+        let emittedAnyText = false;
+
+        const processLine = (
+          line: string,
+          controller: ReadableStreamDefaultController<Uint8Array>
+        ) => {
+          const trimmed = line.trim();
+          if (!trimmed.startsWith('data:')) return;
+          const payload = trimmed.slice(5).trim();
+          if (!payload || payload === '[DONE]') return;
+          try {
+            const parsed = JSON.parse(payload);
+            const text = extractOpenAiDeltaText(parsed);
+            if (text) {
+              emittedAnyText = true;
+              controller.enqueue(
+                encoder.encode(`data: ${JSON.stringify({ text })}\n\n`)
+              );
+            }
+          } catch {
+            // Ignore malformed partial SSE frames
+          }
+        };
+
+        const upstreamBody = upstreamRes.body;
+        const transformed = new ReadableStream<Uint8Array>({
+          async start(controller) {
+            const reader = upstreamBody.getReader();
+            try {
+              while (true) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                buffer += decoder.decode(value, { stream: true });
+                const lines = buffer.split('\n');
+                buffer = lines.pop() ?? '';
+                for (const line of lines) {
+                  processLine(line, controller);
+                }
+              }
+              buffer += decoder.decode();
+              if (buffer.trim()) {
+                for (const line of buffer.split('\n')) {
+                  processLine(line, controller);
+                }
+              }
+              if (!emittedAnyText) {
+                controller.enqueue(
+                  encoder.encode(
+                    `data: ${JSON.stringify({
+                      error: 'Model returned an empty response. Please try again or switch models.',
+                    })}\n\n`
+                  )
+                );
+              }
+              controller.enqueue(encoder.encode('data: [DONE]\n\n'));
+              controller.close();
+            } catch (err) {
+              const msg = err instanceof Error ? err.message : 'Stream interrupted.';
+              controller.enqueue(
+                encoder.encode(`data: ${JSON.stringify({ error: msg })}\n\n`)
+              );
+              controller.enqueue(encoder.encode('data: [DONE]\n\n'));
+              controller.close();
+            }
+          },
+        });
+
+        return new Response(transformed, {
+          headers: {
+            'Content-Type': 'text/event-stream; charset=utf-8',
+            'Cache-Control': 'no-cache, no-transform',
+            'X-Accel-Buffering': 'no',
+            ...CORS_HEADERS,
+          },
+        });
+      }
+
+      const jsonPayload = await upstreamRes.json();
+      const singleText = extractOpenAiDeltaText(jsonPayload);
+      if (!singleText) {
+        return new Response(
+          JSON.stringify({
+            error: 'Model returned an empty response. Please try again or switch models.',
+          }),
+          {
+            status: 502,
+            headers: { 'Content-Type': 'application/json', ...CORS_HEADERS },
+          }
+        );
+      }
+
+      const singleStream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(
+            encoder.encode(`data: ${JSON.stringify({ text: singleText })}\n\n`)
+          );
+          controller.enqueue(encoder.encode('data: [DONE]\n\n'));
+          controller.close();
+        },
+      });
+
+      return new Response(singleStream, {
+        headers: {
+          'Content-Type': 'text/event-stream; charset=utf-8',
+          'Cache-Control': 'no-cache, no-transform',
+          ...CORS_HEADERS,
+        },
+      });
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : 'FreeAI execution failed.';
+      return new Response(JSON.stringify({ error: message }), {
+        status: 500,
+        headers: { 'Content-Type': 'application/json', ...CORS_HEADERS },
+      });
+    }
+  }
+
+  if (!env.AI) {
+    return new Response(
+      JSON.stringify({
+        error:
+          'Cloudflare Workers AI binding ("AI") is not configured. Add [ai] binding = "AI" in Cloudflare Pages Settings > Functions > Bindings.',
+      }),
+      {
+        status: 500,
+        headers: { 'Content-Type': 'application/json', ...CORS_HEADERS },
+      }
+    );
   }
 
   try {

@@ -168,7 +168,7 @@ export const COPY: Record<AppLang, CopyBundle> = {
           'تفاوت کاربردی بین Llama 3.3 70B، Qwen 2.5 Coder 32B و DeepSeek R1 را برای پروژه‌های شخصی توضیح بده.',
       },
     ],
-    modelLabel: 'مدل کلودفلر',
+    modelLabel: 'مدل هوش مصنوعی',
     modelPreviewHint:
       'مدل انتخاب‌شده در استقرار کلودفلر استفاده می‌شود؛ در این پیش‌نمایش زنده پاسخ‌ها از سرور محلی تامین می‌گردد.',
     attachFiles: 'پیوست تصویر، سند یا کد',
@@ -200,7 +200,7 @@ export const COPY: Record<AppLang, CopyBundle> = {
     customPromptLabel: 'دستورالعمل سیستمی اختصاصی (System Prompt)',
     customPromptPlaceholder:
       'مثلاً: همیشه پاسخ‌ها را خلاصه، دقیق و همراه با مثال عملی ارائه بده...',
-    defaultModelLabel: 'مدل متن‌باز پیش‌فرض در Cloudflare Workers AI',
+    defaultModelLabel: 'مدل هوش مصنوعی پیش‌فرض (Cloudflare / FreeAI)',
     saveSettings: 'ذخیره تنظیمات',
     savedToast: 'تنظیمات ذخیره شد.',
     deployTitle: 'انتشار در گیت‌هاب و دیپلوی روی کلودفلر',
@@ -312,7 +312,7 @@ export const COPY: Record<AppLang, CopyBundle> = {
           'Explain the practical strengths of Llama 3.3 70B, Qwen 2.5 Coder 32B, and DeepSeek R1 for personal workflows.',
       },
     ],
-    modelLabel: 'Cloudflare Model',
+    modelLabel: 'AI Model',
     modelPreviewHint:
       'Selected model runs on Cloudflare Workers AI after deploy; live preview routes through the local server.',
     attachFiles: 'Attach image, document, or code',
@@ -344,7 +344,7 @@ export const COPY: Record<AppLang, CopyBundle> = {
     customPromptLabel: 'Custom System Instructions',
     customPromptPlaceholder:
       'e.g. Keep answers concise, include TypeScript types, and avoid unnecessary filler...',
-    defaultModelLabel: 'Default Open-Source Model on Cloudflare Workers AI',
+    defaultModelLabel: 'Default AI Model (Cloudflare / FreeAI)',
     saveSettings: 'Save Settings',
     savedToast: 'Settings saved.',
     deployTitle: 'Push to GitHub & Deploy on Cloudflare',

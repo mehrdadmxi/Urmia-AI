@@ -6,6 +6,8 @@ import { GoogleGenAI, ThinkingLevel, type Part } from '@google/genai';
 import { createServer as createViteServer } from 'vite';
 import {
   buildSystemInstruction,
+  FREEAI_CODING_MODEL_ID,
+  resolveActiveModelId,
   type AppLang,
   type WorkspaceMode,
 } from './src/lib/models.ts';
@@ -56,6 +58,41 @@ function parseDataUrl(
     mimeType: match[1] || fallbackMime,
     data: match[2],
   };
+}
+
+const DEFAULT_FREEAI_BASE_URL = 'https://www.freeai.com/api/v1';
+
+function resolveFreeAiEndpoint(rawBaseUrl?: string): string {
+  const candidate = (rawBaseUrl?.trim() || DEFAULT_FREEAI_BASE_URL).replace(/\/+$/, '');
+  const parsed = new URL(candidate);
+  if (parsed.protocol !== 'https:') {
+    throw new Error('FREEAI_BASE_URL must use HTTPS.');
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (
+    host === 'localhost' ||
+    host === '127.0.0.1' ||
+    host === '::1' ||
+    host.startsWith('10.') ||
+    host.startsWith('192.168.') ||
+    host === '169.254.169.254'
+  ) {
+    throw new Error('Invalid FREEAI_BASE_URL host.');
+  }
+  return `${parsed.toString().replace(/\/+$/, '')}/chat/completions`;
+}
+
+function extractOpenAiDeltaText(payload: unknown): string {
+  if (!payload || typeof payload !== 'object') return '';
+  const choices = (payload as { choices?: unknown }).choices;
+  if (!Array.isArray(choices) || choices.length === 0) return '';
+  const first = choices[0] as {
+    delta?: { content?: unknown };
+    message?: { content?: unknown };
+  };
+  if (typeof first.delta?.content === 'string') return first.delta.content;
+  if (typeof first.message?.content === 'string') return first.message.content;
+  return '';
 }
 
 function getGeminiClient(): GoogleGenAI {
@@ -200,6 +237,130 @@ async function startServer() {
     });
 
     try {
+      const selectedModel = resolveActiveModelId(body.model);
+      if (selectedModel === FREEAI_CODING_MODEL_ID && !hasAnyImages) {
+        const freeAiKey = process.env.FREEAI_API_KEY?.trim();
+        if (!freeAiKey) {
+          throw new Error(
+            lang === 'fa'
+              ? 'کلید FREEAI_API_KEY در تنظیمات محیطی سرور (Secrets) تعریف نشده است.'
+              : 'FREEAI_API_KEY is not configured in server environment secrets.'
+          );
+        }
+
+        const endpoint = resolveFreeAiEndpoint(process.env.FREEAI_BASE_URL);
+        const openAiMessages = [
+          { role: 'system' as const, content: systemInstruction },
+          ...sanitizedMessages.map((msg, idx) => {
+            const isLastUser = idx === sanitizedMessages.length - 1 && msg.role === 'user';
+            const baseText = msg.content.trim();
+            const content = isLastUser && docsPrefix ? `${docsPrefix}${baseText}` : baseText;
+            return {
+              role: msg.role,
+              content,
+            };
+          }),
+        ];
+
+        const upstreamRes = await fetch(endpoint, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${freeAiKey}`,
+          },
+          signal: abortController.signal,
+          body: JSON.stringify({
+            model: FREEAI_CODING_MODEL_ID,
+            messages: openAiMessages,
+            stream: true,
+            max_tokens: fastMode ? 2048 : 4096,
+          }),
+        });
+
+        if (!upstreamRes.ok) {
+          let errMessage = `FreeAI HTTP ${upstreamRes.status}`;
+          try {
+            const errJson = (await upstreamRes.json()) as {
+              error?: { message?: string } | string;
+            };
+            if (typeof errJson.error === 'string' && errJson.error) {
+              errMessage = errJson.error;
+            } else if (
+              errJson.error &&
+              typeof errJson.error === 'object' &&
+              typeof errJson.error.message === 'string'
+            ) {
+              errMessage = errJson.error.message;
+            }
+          } catch {
+            // Keep status message
+          }
+          throw new Error(errMessage);
+        }
+
+        let emittedAnyText = false;
+        const contentType = upstreamRes.headers.get('content-type') || '';
+
+        if (upstreamRes.body && contentType.includes('text/event-stream')) {
+          const reader = upstreamRes.body.getReader();
+          const decoder = new TextDecoder();
+          let buffer = '';
+
+          const processLine = (line: string) => {
+            const trimmed = line.trim();
+            if (!trimmed.startsWith('data:')) return;
+            const payload = trimmed.slice(5).trim();
+            if (!payload || payload === '[DONE]') return;
+            try {
+              const parsed = JSON.parse(payload);
+              const text = extractOpenAiDeltaText(parsed);
+              if (text) {
+                emittedAnyText = true;
+                res.write(`data: ${JSON.stringify({ text })}\n\n`);
+              }
+            } catch {
+              // Ignore partial frames
+            }
+          };
+
+          while (true) {
+            if (abortController.signal.aborted) break;
+            const { done, value } = await reader.read();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+            const lines = buffer.split('\n');
+            buffer = lines.pop() ?? '';
+            for (const line of lines) {
+              processLine(line);
+            }
+          }
+          buffer += decoder.decode();
+          if (buffer.trim()) {
+            for (const line of buffer.split('\n')) {
+              processLine(line);
+            }
+          }
+        } else {
+          const jsonPayload = await upstreamRes.json();
+          const singleText = extractOpenAiDeltaText(jsonPayload);
+          if (singleText) {
+            emittedAnyText = true;
+            res.write(`data: ${JSON.stringify({ text: singleText })}\n\n`);
+          }
+        }
+
+        if (!abortController.signal.aborted) {
+          if (!emittedAnyText) {
+            res.write(
+              `data: ${JSON.stringify({ error: 'Model returned an empty response.' })}\n\n`
+            );
+          }
+          res.write('data: [DONE]\n\n');
+        }
+        res.end();
+        return;
+      }
+
       const ai = getGeminiClient();
       const useLiteModel =
         fastMode && mode === 'general' && documents.length === 0 && !hasAnyImages;
